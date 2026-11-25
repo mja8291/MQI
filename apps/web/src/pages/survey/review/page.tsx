@@ -16,6 +16,8 @@ import { CATEGORIES, CRITICAL_ITEMS, ratingBand, scoreSurvey } from "@/lib/scori
 import { isLocationComplete } from "@/lib/data/items";
 import {
   BUILDING_STRUCTURE_OPTIONS,
+  BUILDING_STRUCTURE_OTHER,
+  BUILDING_STRUCTURE_OTHER_PREFIX,
   BUILDING_STRUCTURE_QUESTION,
   CENTER_BEAM_OPTIONS,
   CENTER_BEAM_QUESTION,
@@ -84,6 +86,9 @@ export default function ReviewPage() {
   const [powerSupply, setLocalPowerSupply] = useState<PowerSupply | "">(state.powerSupply);
   const [structuralConcern, setLocalStructuralConcern] = useState<StructuralConcern | "">(state.structuralConcern);
   const [buildingStructure, setLocalBuildingStructure] = useState<BuildingStructure | "">(state.buildingStructure);
+  const isOtherStructure = buildingStructure.startsWith(BUILDING_STRUCTURE_OTHER_PREFIX);
+  /** W104: "Other" counts as answered only once the type is mentioned. */
+  const structureAnswered = Boolean(buildingStructure) && !(isOtherStructure && !buildingStructure.slice(BUILDING_STRUCTURE_OTHER_PREFIX.length).trim());
   // No longer asked (W17); an older draft's answer is still carried through.
   const typeOfStructure: TypeOfStructure | "" = state.typeOfStructure;
   const [centerBeam, setLocalCenterBeam] = useState<CenterBeam | "">(state.centerBeam);
@@ -200,7 +205,7 @@ export default function ReviewPage() {
     oath &&
     Boolean(powerSupply) &&
     Boolean(structuralConcern) &&
-    Boolean(buildingStructure) &&
+    structureAnswered &&
     Boolean(centerBeam) &&
     (!hasRoof || (isDrillingCheckComplete(drilling) && !drillingPhotoMissing(drilling, reviewPhotos))) &&
     isSiteChecksComplete(site, reviewPhotos) &&
@@ -215,6 +220,7 @@ export default function ReviewPage() {
     ...(drillingIncomplete ? ["Complete Drilling & observation at the Roof location."] : []),
     ...(drillingPhotoNeeded ? ["Add the photo of the drilled hole at the Roof location (Drilling & observation)."] : []),
     ...(!powerSupply || !structuralConcern || !buildingStructure || !centerBeam ? ["Answer every question on this page."] : []),
+    ...(buildingStructure && !structureAnswered ? ["Mention the structural type (Other)."] : []),
     ...(!isSiteChecksComplete(site, reviewPhotos) ? ["Answer the roof & drainage questions, with a photo where the answer is No."] : []),
     ...(photosUploading > 0 ? ["Wait for photos to finish saving."] : []),
     ...(!oath ? ["Tick the declaration at the bottom."] : []),
@@ -240,6 +246,7 @@ export default function ReviewPage() {
       !powerSupply ||
       !structuralConcern ||
       !buildingStructure ||
+      !structureAnswered ||
       !centerBeam ||
       !state.school ||
       !state.started
@@ -442,8 +449,12 @@ export default function ReviewPage() {
 
       <Field label={BUILDING_STRUCTURE_QUESTION}>
         <select
-          value={buildingStructure}
-          onChange={(e) => setLocalBuildingStructure(e.target.value as BuildingStructure)}
+          value={isOtherStructure ? BUILDING_STRUCTURE_OTHER : buildingStructure}
+          onChange={(e) =>
+            setLocalBuildingStructure(
+              e.target.value === BUILDING_STRUCTURE_OTHER ? (`${BUILDING_STRUCTURE_OTHER_PREFIX}` as BuildingStructure) : (e.target.value as BuildingStructure),
+            )
+          }
           className="w-full rounded-[10px] border border-border bg-white px-3 py-3 text-base text-ink"
         >
           <option value="">Select structural type</option>
@@ -452,7 +463,20 @@ export default function ReviewPage() {
               {o}
             </option>
           ))}
+          <option value={BUILDING_STRUCTURE_OTHER}>{BUILDING_STRUCTURE_OTHER}</option>
         </select>
+        {/* W104: "Other (Mention)": the surveyor names the structural type. */}
+        {isOtherStructure ? (
+          <input
+            type="text"
+            placeholder="Mention the structural type"
+            aria-label="Mention the structural type"
+            maxLength={200}
+            value={buildingStructure.slice(BUILDING_STRUCTURE_OTHER_PREFIX.length)}
+            onChange={(e) => setLocalBuildingStructure(`${BUILDING_STRUCTURE_OTHER_PREFIX}${e.target.value}` as BuildingStructure)}
+            className="mt-2 w-full rounded-[10px] border border-border bg-white px-3 py-3 text-base text-ink"
+          />
+        ) : null}
       </Field>
 
       <SectionLabel>Visual inspection</SectionLabel>

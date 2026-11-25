@@ -17,7 +17,11 @@ export type BuildingStructure =
   | "Precast"
   | "Hybrid (RCC+Precast)"
   | "Hybrid (Load-Bearing+RCC)"
-  | "Unknown";
+  | "LGS (Light Gauge Structure)"
+  | "LGS (Light Gauge Structure) + RCC (Hybrid)"
+  | "Unknown"
+  /** W104: "Other (Mention)" is stored with the surveyor's words, e.g. "Other: Steel shed". */
+  | `Other: ${string}`;
 
 export type CenterBeam = "YES" | "NO" | "Somewhere present, somewhere absent" | "N/A";
 

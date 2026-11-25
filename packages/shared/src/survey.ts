@@ -101,7 +101,11 @@ export const submittedSurveySchema = z.object({
   purpose: z.enum(['Assessment', 'Training']).optional(),
   powerSupply: blankOr(['Grid (Wapda/K.E/LESCO etc.)', 'Solar', 'Hybrid (Both Grid & Solar)', 'No Power', 'Other']),
   structuralConcern: blankOr(['YES', 'NO']),
-  buildingStructure: blankOr(['Load-Bearing', 'RCC', 'Precast', 'Hybrid (RCC+Precast)', 'Hybrid (Load-Bearing+RCC)', 'Unknown']),
+  // W104: two LGS options, and "Other: <the surveyor's words>".
+  buildingStructure: z.union([
+    blankOr(['Load-Bearing', 'RCC', 'Precast', 'Hybrid (RCC+Precast)', 'Hybrid (Load-Bearing+RCC)', 'LGS (Light Gauge Structure)', 'LGS (Light Gauge Structure) + RCC (Hybrid)', 'Unknown']),
+    z.string().regex(/^Other: .{0,200}$/s),
+  ]),
   typeOfStructure: blankOr(['RCC (Frame)', 'Load-bearing', 'Hybrid', 'N/A']),
   centerBeam: blankOr(['YES', 'NO', 'Somewhere present, somewhere absent', 'N/A']),
   drillingCheck: drillingCheckSchema,
@@ -156,6 +160,7 @@ export function submissionIssues(s: SubmittedSurvey, attachmentIds?: ReadonlySet
   need(!!s.powerSupply, 'powerSupply', 'Choose the power supply.');
   need(!!s.structuralConcern, 'structuralConcern', 'Answer the structural concern question.');
   need(!!s.buildingStructure, 'buildingStructure', 'Suggest the structural type of the building.');
+  need(!/^Other:\s*$/.test(s.buildingStructure), 'buildingStructure', 'Mention the structural type (Other).');
   // v2 (W17): Type of Structure (visual inspection) is no longer asked; it stays in the schema for older drafts.
   need(!!s.centerBeam, 'centerBeam', 'Answer the centre beam question.');
   // v2 (W27): asked with a Roof location, so required only when the survey has one.

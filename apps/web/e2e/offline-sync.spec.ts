@@ -107,7 +107,11 @@ test('offline survey with photos survives reload and kill, then syncs exactly on
   const s = reopened.locator('select');
   await s.nth(0).selectOption('Solar');
   await s.nth(1).selectOption('NO');
-  await s.nth(2).selectOption('Unknown'); // W17: new option; the repeated type-of-structure question is gone
+  // W104: the LGS options are offered; "Other (Mention)" needs the type written in.
+  await expect(s.nth(2).locator('option', { hasText: 'LGS (Light Gauge Structure) + RCC (Hybrid)' })).toHaveCount(1);
+  await s.nth(2).selectOption({ label: 'Other (Mention)' });
+  const mention = reopened.getByLabel('Mention the structural type');
+  await expect(mention).toBeVisible();
   await s.nth(3).selectOption('Somewhere present, somewhere absent'); // W20
   await s.nth(4).selectOption('Ladder');
   await s.nth(5).selectOption('Provided');
@@ -116,6 +120,9 @@ test('offline survey with photos survives reload and kill, then syncs exactly on
   await expect(s).toHaveCount(8); // W27: the drilling check is on the Roof screen now
   await reopened.locator('input[type=file][capture]').first().setInputFiles(PHOTO);
   await reopened.locator('input[type=checkbox]').last().check();
+  await expect(reopened.getByText('Mention the structural type (Other).')).toBeVisible();
+  await mention.fill('Steel shed');
+  await expect(reopened.getByText('Mention the structural type (Other).')).toHaveCount(0);
   await reopened.getByRole('button', { name: 'Submit survey' }).click();
   // W29: no connection → straight to Sync Pending, with what to do.
   await expect(reopened).toHaveURL(/tab=sync/);
@@ -132,7 +139,7 @@ test('offline survey with photos survives reload and kill, then syncs exactly on
   expect(new Set(rows.map((r) => r['Survey ID'])).size).toBe(1);
   expect(rows.map((r) => r['Location Name']).sort()).toEqual(['Exterior Facade 1', 'Roof 1']);
   expect(rows.every((r) => r['Submitter Email'] === 'surveyor@tcf.test' && r['Source App'] === 'v2')).toBe(true);
-  expect(rows.every((r) => r['Accompanying Engineering Staff'] === 'Dev Surveyor; APM Two' && r['Suggested Structural Type'] === 'Unknown')).toBe(true);
+  expect(rows.every((r) => r['Accompanying Engineering Staff'] === 'Dev Surveyor; APM Two' && r['Suggested Structural Type'] === 'Other: Steel shed')).toBe(true);
   expect(rows.every((r) => r['Applicable Levels'] === 'External, Ground, Roof' && Number(r['Items Covered (%)']) > 0)).toBe(true);
   const photoRows = after.attachments.slice(before.attachments.length).filter((r) => r['Photo URL']);
   expect(photoRows).toHaveLength(2);

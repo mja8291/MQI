@@ -98,6 +98,10 @@ export const RISK_FACTOR_OPTIONS = [
   RISK_FACTOR_OTHER,
 ];
 
+/** W104: the last option of the structural type list; the surveyor names the type ("Other: …"). */
+export const BUILDING_STRUCTURE_OTHER = "Other (Mention)";
+export const BUILDING_STRUCTURE_OTHER_PREFIX = "Other: ";
+
 export const BUILDING_STRUCTURE_QUESTION ="Please suggest structural type of the building.";
 export const BUILDING_STRUCTURE_OPTIONS: BuildingStructure[] = [
   "Load-Bearing",
@@ -105,6 +109,9 @@ export const BUILDING_STRUCTURE_OPTIONS: BuildingStructure[] = [
   "Precast",
   "Hybrid (RCC+Precast)",
   "Hybrid (Load-Bearing+RCC)",
+  // W104 (2026-11-25): light gauge steel structures.
+  "LGS (Light Gauge Structure)",
+  "LGS (Light Gauge Structure) + RCC (Hybrid)",
   "Unknown",
 ];
 
