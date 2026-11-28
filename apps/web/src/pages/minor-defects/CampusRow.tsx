@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { ImageOff } from "lucide-react";
-import { ratingBand } from "@mqi/shared";
+import { ratingBand, upkeepRank } from "@mqi/shared";
 import type { MinorDefectCampus, MinorDefectPhoto } from "@mqi/shared";
 import { photoUrl } from "./photos";
 
@@ -20,7 +20,10 @@ export function itemCounts(c: MinorDefectCampus): ItemCount[] {
     else e.poor++;
     by.set(d.item, e);
   }
-  return [...by.values()].sort((a, b) => b.veryPoor - a.veryPoor || b.veryPoor + b.poor - (a.veryPoor + a.poor) || a.item.localeCompare(b.item));
+  // W110: rain spouts unclear and roof unclean first, then Very Poor first, then the most places.
+  return [...by.values()].sort(
+    (a, b) => upkeepRank(a.item) - upkeepRank(b.item) || b.veryPoor - a.veryPoor || b.veryPoor + b.poor - (a.veryPoor + a.poor) || a.item.localeCompare(b.item),
+  );
 }
 
 const SCORE_COLOUR: Record<string, string> = {

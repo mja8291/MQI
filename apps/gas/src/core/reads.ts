@@ -134,8 +134,8 @@ const THUMB_PX = 480;
 
 /** W107: public.minorDefects — each campus's latest survey's minor defects and their photos (no staff names). */
 export function minorDefectsPublic(ctx: Ctx): MinorDefectsResult {
-  // 'public.minor.v2' (W109): each campus carries its location.
-  return cached(ctx.env, 'public.minor.v2', MINOR_TTL, () => {
+  // 'public.minor.v3' (W109): each campus carries its location.
+  return cached(ctx.env, 'public.minor.v3', MINOR_TTL, () => {
     const header = ctx.env.responses.header(RESPONSES_TAB) ?? [];
     const last = ctx.env.responses.lastRow(RESPONSES_TAB);
     const rows = last > 1 ? ctx.env.responses.readRows(RESPONSES_TAB, 2, last - 1).map((cells) => toRow(header, cells)) : [];

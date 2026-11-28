@@ -14,12 +14,12 @@ const DATA = {
       defects: [
         d('KG A (Ground)', 'Furniture Condition', true), d('Class 1 (Ground)', 'Furniture Condition'), d('Class 2 (Ground)', 'Furniture Condition'),
         d('Boys Toilet (Ground)', 'Flush Tanks', true), d('Class 1 (Ground)', 'Electrical Fixtures + Switch/Dimmer Sheet'),
-        { place: 'Roof · upkeep', item: 'Roof clean of dirt and vegetation', rating: 'Not clean (dirt/vegetation)', level: 'poor' },
+        { place: 'Roof', item: 'Roof unclean (dirt/vegetation)', rating: 'Poor', level: 'poor' },
       ],
       photos: [
         ph('p1', 'KG A (Ground)', 'Furniture Condition', 'Very Poor', 'Broken benches'), ph('p2', 'Class 1 (Ground)', 'Furniture Condition'),
         ph('p3', 'Boys Toilet (Ground)', 'Flush Tanks', 'Very Poor'), ph('p4', 'Class 1 (Ground)', 'Electrical Fixtures + Switch/Dimmer Sheet'),
-        ph('p5', 'Site checks', 'Roof clean of dirt and vegetation', 'Not clean (dirt/vegetation)'), ph('p6', 'Class 2 (Ground)', 'Furniture Condition'),
+        ph('p5', 'Roof', 'Roof unclean (dirt/vegetation)'), ph('p6', 'Class 2 (Ground)', 'Furniture Condition'),
         ph('p7', 'Class 2 (Ground)', 'Furniture Condition'), ph('p8', 'Class 2 (Ground)', 'Furniture Condition'),
       ],
     },
@@ -61,7 +61,12 @@ test('minor defects page: three columns, filters, photos open, browse and downlo
   await expect(alpha.getByText('(Korangi)')).toBeVisible();
   const items = alpha.getByRole('list', { name: 'Defects by item' }).getByRole('listitem');
   await expect(items).toHaveCount(4);
-  await expect(items.first()).toHaveText(/Furniture Condition\s*1 Very Poor\s*2 Poor/);
+  // W110: the roof upkeep first, then Very Poor items; the new title and subtitle, no totals cards.
+  await expect(items.first()).toHaveText(/Roof unclean \(dirt\/vegetation\)\s*1 Poor/);
+  await expect(items.nth(1)).toHaveText(/Furniture Condition\s*1 Very Poor\s*2 Poor/);
+  await expect(page.getByRole('heading', { name: 'Minor Defects Highlighted' })).toBeVisible();
+  await expect(page.getByText('Minor Items highlighted in the MQI Drive to be maintained at School level.')).toBeVisible();
+  await expect(page.getByLabel('Totals for this view')).toHaveCount(0);
   await expect(alpha.getByText('KG A (Ground)')).toHaveCount(0);
   // Column 3: six thumbnails, then "+2 more".
   await expect(alpha.getByRole('button', { name: /^Open photo:/ })).toHaveCount(5); // the 5th carries "+3 more photos"

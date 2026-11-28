@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { minorDefects } from './minor-defects';
 import { FIXTURE_ROWS, FIXTURE_SURVEY_ID } from './report/fixture-01a1911f';
-import { SITE_PHOTO_ROOF_CLEAN } from './types';
+import { SITE_PHOTO_RAIN_SPOUTS, SITE_PHOTO_ROOF_CLEAN } from './types';
 
 /** W107 (2026-11-28): the public Minor defects page. */
 describe('W107 minor defects', () => {
@@ -19,7 +19,7 @@ describe('W107 minor defects', () => {
     expect(c!.region).toBe('South');
     expect(c!.area).toBe('Kolachi');
     expect(c!.date).toBe('2026-10-31');
-    expect(c!.defects).toEqual([{ place: 'Roof · upkeep', item: 'Roof clean of dirt and vegetation', rating: 'Not clean (dirt/vegetation)', level: 'poor' }]);
+    expect(c!.defects).toEqual([{ place: 'Roof', item: 'Roof unclean (dirt/vegetation)', rating: 'Poor', level: 'poor' }]);
     // Safety and OK-rated photos are never served on the public page.
     expect(c!.photos.map((p) => p.id)).toEqual(['roof']);
     expect(c!.photos[0]!.note).toBe('Leaves on the slab');
@@ -48,5 +48,27 @@ describe('W109 campus location', () => {
     const [d] = minorDefects(FIXTURE_ROWS, [], [], [{ ...schools[0]!, town: 'Lyari' }]);
     expect(d!.location).toBe('Lyari, Karachi');
     expect(minorDefects(FIXTURE_ROWS, [])[0]!.location).toBe('');
+  });
+});
+
+describe('W110 order: rain spouts, roof, minor safety items, Very Poor, Poor', () => {
+  it('defects and photos put the roof upkeep first, then minor safety photos', () => {
+    const rows = FIXTURE_ROWS.map((r) => ({
+      ...r,
+      'Rain Spouts Clear': 'No',
+      ...(r['Location Name'] === 'KG A' ? { 'Furniture Condition': 'Very Poor', 'Green board/Softboard/Cabinet': 'Poor' } : {}),
+      ...(r['Location Name'] === 'Roof 1' ? { 'Access to roof area /tanks': 'Very Poor' } : {}),
+    }));
+    const files = [
+      { attachmentId: 'board', surveyId: FIXTURE_SURVEY_ID, itemName: 'Green board/Softboard/Cabinet', locationName: 'KG A' },
+      { attachmentId: 'furniture', surveyId: FIXTURE_SURVEY_ID, itemName: 'Furniture Condition', locationName: 'KG A' },
+      { attachmentId: 'access', surveyId: FIXTURE_SURVEY_ID, itemName: 'Access to roof area /tanks', locationName: 'Roof 1' },
+      { attachmentId: 'roof', surveyId: FIXTURE_SURVEY_ID, itemName: SITE_PHOTO_ROOF_CLEAN, locationName: '' },
+      { attachmentId: 'spouts', surveyId: FIXTURE_SURVEY_ID, itemName: SITE_PHOTO_RAIN_SPOUTS, locationName: '' },
+    ];
+    const [c] = minorDefects(rows, files);
+    expect(c!.defects.slice(0, 2).map((d) => d.item)).toEqual(['Rain spouts unclear (blocked)', 'Roof unclean (dirt/vegetation)']);
+    expect(c!.photos.map((p) => p.id)).toEqual(['spouts', 'roof', 'access', 'furniture', 'board']);
+    expect(c!.photos[0]).toMatchObject({ place: 'Roof', item: 'Rain spouts unclear (blocked)', rating: 'Poor' });
   });
 });

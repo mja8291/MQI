@@ -2,6 +2,7 @@ import { latestSurveys } from './export/campus-summary';
 import { buildReportModel, reportSourceFromFound } from './report/model';
 import type { SheetRow } from './read-models';
 import { RUBRIC_GROUPS } from './rubric/items';
+import { SITE_PHOTO_RAIN_SPOUTS, SITE_PHOTO_ROOF_CLEAN } from './types';
 import type { School } from './types';
 
 /** W109: "Korangi, Karachi": town and city, the same name once. */
@@ -31,6 +32,8 @@ export interface MinorDefect {
 export interface MinorDefectPhoto {
   /** Attachment id, read through public.photo. */
   id: string;
+  /** W110: a minor (*) item in the Safety group (shown right after the roof upkeep photos). */
+  safety?: boolean;
   place: string;
   item: string;
   rating: string;
@@ -74,6 +77,18 @@ export interface MinorNote {
 }
 
 const UPKEEP_PLACE = 'Roof · upkeep (Review page)';
+
+/**
+ * W110 (2026-11-29): the roof upkeep answers, named as the Operations team says them and shown first
+ * (rain spouts, then roof) in a campus's defects and photos. Both read as Poor, as in the report.
+ */
+const UPKEEP: Record<string, { label: string; rank: number }> = {
+  [SITE_PHOTO_RAIN_SPOUTS]: { label: 'Rain spouts unclear (blocked)', rank: 0 },
+  [SITE_PHOTO_ROOF_CLEAN]: { label: 'Roof unclean (dirt/vegetation)', rank: 1 },
+};
+const UPKEEP_RANK = new Map(Object.values(UPKEEP).map((u) => [u.label, u.rank]));
+/** 0 and 1 for the upkeep answers, 2 for everything else (a stable sort keeps the report's order). */
+export const upkeepRank = (item: string): number => UPKEEP_RANK.get(item) ?? 2;
 /** "Ground · Classroom — Class 3 A" → "Class 3 A (Ground)"; External and Roof places by name alone, as in photo captions. */
 function placeOf(label: string): string {
   const m = /^(.*?) · .*? — (.*)$/.exec(label);
@@ -82,7 +97,17 @@ function placeOf(label: string): string {
   return floor === 'External' || floor === 'Roof' ? name! : `${name} (${floor})`;
 }
 
-const MINOR_ITEMS =new Set(RUBRIC_GROUPS.filter((g) => g.principalMaintained).map((g) => g.name));
+const MINOR_ITEMS = new Set(RUBRIC_GROUPS.filter((g) => g.principalMaintained).map((g) => g.name));
+/** W110: minor (*) items in the Safety group (Access to roof, Distribution Board …): the "unsafe" ones. */
+const MINOR_SAFETY = new Set(RUBRIC_GROUPS.filter((g) => g.principalMaintained && g.category === 'Safety').map((g) => g.name));
+
+/** W110: photo order: upkeep (0, 1), minor Safety items (2), Very Poor (3), Poor (4); the report's order within. */
+function photoRank(p: { item: string; rating: string; safety?: boolean }): number {
+  const u = upkeepRank(p.item);
+  if (u < 2) return u;
+  if (p.safety) return 2;
+  return /very poor|none|unsafe/i.test(p.rating) ? 3 : 4;
+}
 
 /** Campuses with at least one minor defect, most defects first. */
 export function minorDefects(rows: readonly SheetRow[], files: readonly MinorPhotoFile[], notes: readonly MinorNote[] = [], schools: readonly School[] = []): MinorDefectCampus[] {
@@ -101,23 +126,36 @@ export function minorDefects(rows: readonly SheetRow[], files: readonly MinorPho
         notes: (notesBySurvey.get(found.surveyId) ?? []).map((n) => ({ itemName: n.itemName, locationName: n.locationName, note: n.note.trim() })),
       }),
     );
-    const defects: MinorDefect[] = model.minor.byLocation.flatMap((l) =>
-      l.items
-        .filter((it) => it.level === 'poor' || it.level === 'veryPoor')
-        .map((it) => ({ place: l.label === UPKEEP_PLACE ? 'Roof · upkeep' : placeOf(l.label), item: it.label, rating: it.rating, level: it.level as MinorDefect['level'] })),
-    );
+    const defects: MinorDefect[] = model.minor.byLocation
+      .flatMap((l) =>
+        l.items
+          .filter((it) => it.level === 'poor' || it.level === 'veryPoor')
+          .map((it) => {
+            const upkeep = l.label === UPKEEP_PLACE ? UPKEEP[it.label] : undefined;
+            return upkeep
+              ? { place: 'Roof', item: upkeep.label, rating: 'Poor', level: 'poor' as const }
+              : { place: placeOf(l.label), item: it.label, rating: it.rating, level: it.level as MinorDefect['level'] };
+          }),
+      )
+      .sort((a, b) => upkeepRank(a.item) - upkeepRank(b.item));
     if (!defects.length) continue;
     // Photos of minor (*) items (some, like Access to roof, sit in the report's Safety group) and of
     // the roof upkeep answers, Poor and Very Poor only (severity 0–2; upkeep photos are 2).
     const photos: MinorDefectPhoto[] = model.photos
       .filter((p) => (p.section === 'Minor' || MINOR_ITEMS.has(p.itemName)) && p.severity <= 2)
-      .map((p) => ({
-        id: p.id,
-        place: p.captionParts.place,
-        item: p.captionParts.item,
-        rating: p.captionParts.rating,
-        ...(p.captionParts.note ? { note: p.captionParts.note } : {}),
-      }));
+      .map((p) => {
+        const upkeep = UPKEEP[p.itemName];
+        return {
+          id: p.id,
+          safety: MINOR_SAFETY.has(p.itemName),
+          place: upkeep ? 'Roof' : p.captionParts.place,
+          item: upkeep ? upkeep.label : p.captionParts.item,
+          rating: upkeep ? 'Poor' : p.captionParts.rating,
+          ...(p.captionParts.note ? { note: p.captionParts.note } : {}),
+        };
+      })
+      // W110: rain spouts unclear, roof unclean, then minor Safety (unsafe) items, then Very Poor, then Poor.
+      .sort((a, b) => photoRank(a) - photoRank(b));
     out.push({
       campusId: found.schoolId ?? '',
       campus: found.campusName,

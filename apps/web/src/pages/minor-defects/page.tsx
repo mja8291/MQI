@@ -59,7 +59,7 @@ export default function MinorDefectsPage() {
   const sentinel = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    document.title = "Minor defects — TCF MQI";
+    document.title = "Minor Defects Highlighted — TCF MQI";
     let alive = true;
     api<MinorDefectsResult>("public.minorDefects")
       .then((r) => alive && setData(r))
@@ -116,7 +116,6 @@ export default function MinorDefectsPage() {
       campuses: shown.length,
       veryPoor: shown.reduce((n, r) => n + r.veryPoor, 0),
       poor: shown.reduce((n, r) => n + r.poor, 0),
-      photos: shown.reduce((n, r) => n + r.c.photos.length, 0),
     }),
     [shown],
   );
@@ -165,17 +164,9 @@ export default function MinorDefectsPage() {
       <header className="bg-brand-deep text-white">
         <div className="mx-auto max-w-7xl px-4 pb-5 pt-[max(1.25rem,env(safe-area-inset-top))] md:px-6">
           <p className="text-[11.5px] font-semibold uppercase tracking-[0.12em] text-white/60">TCF · MQI school maintenance</p>
-          <h1 className="mt-1 font-display text-[24px] font-bold leading-tight md:text-[28px]">Minor defects</h1>
-          <p className="mt-1 max-w-3xl text-[13px] leading-snug text-white/75">
-            School-maintained (*) items rated Very Poor or Poor, and roofs not clean or rain spouts not clear, from each campus&apos;s latest MQI survey, with photos.
-            {data ? ` Updated ${new Date(data.generatedAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}.` : ""}
-          </p>
-          <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Totals for this view">
-            <Stat label="Campuses" value={totals.campuses} />
-            <Stat label="Very Poor" value={totals.veryPoor} tone="poor" hint="item ratings" />
-            <Stat label="Poor" value={totals.poor} tone="average" hint="item ratings" />
-            <Stat label="Photos" value={totals.photos} />
-          </dl>
+          {/* W110: the title and subtitle as the Operations team names them; no totals cards. */}
+          <h1 className="mt-1 font-display text-[24px] font-bold leading-tight md:text-[28px]">Minor Defects Highlighted</h1>
+          <p className="mt-1 max-w-3xl text-[14px] leading-snug text-white/80">Minor Items highlighted in the MQI Drive to be maintained at School level.</p>
         </div>
       </header>
 
@@ -306,20 +297,6 @@ export default function MinorDefectsPage() {
       </main>
 
       {viewer ? <Viewer campus={viewer.c} start={viewer.i} onClose={() => setViewer(null)} /> : null}
-    </div>
-  );
-}
-
-function Stat({ label, value, tone, hint }: { label: string; value: number; tone?: "poor" | "average"; hint?: string }) {
-  const dot = tone === "poor" ? "bg-[#ff8a8a]" : tone === "average" ? "bg-[#f3b46b]" : "bg-white/40";
-  return (
-    <div className="rounded-xl bg-white/[0.08] px-3 py-2.5 ring-1 ring-white/10">
-      <dt className="flex items-center gap-1.5 text-[11.5px] text-white/70">
-        <span className={`h-2 w-2 rounded-full ${dot}`} aria-hidden />
-        {label}
-        {hint ? <span className="text-white/40">· {hint}</span> : null}
-      </dt>
-      <dd className="mt-0.5 font-display text-[22px] font-bold leading-none tabular-nums">{value.toLocaleString("en-GB")}</dd>
     </div>
   );
 }
