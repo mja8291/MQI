@@ -176,6 +176,9 @@ export class MemoryDrive implements DrivePort {
   private seq = 0;
   createdFiles = 0;
 
+  cachedFolder(path: string[]): string | null {
+    return this.folders.get(path.join('/')) ?? null;
+  }
   ensureFolder(path: string[]): string {
     const key = path.join('/');
     let id = this.folders.get(key);

@@ -1,5 +1,5 @@
 import { PUSH_BATCH_MAX, TRANSIENT_ERRORS, UPLOAD_CHUNK_BYTES, base64Encode, bytesToHex, sha256 } from '@mqi/shared';
-import type { FileStatusResult, PullResult, PushResult, UploadResult } from '@mqi/shared';
+import type { FileStatusResult, FilesMineResult, FilesNotOnPhoneResult, PullResult, PushResult, UploadResult } from '@mqi/shared';
 import { ApiCallError, api, isAuthError } from '@/lib/api';
 import { notifyAuthRequired } from '@/lib/auth/events';
 import { db, deletePhotos, enforcePhotoBudget, forgetSentSurvey, getMeta, loadPhoto, reconnectDb, saveOwnSurveys, withReconnect } from './db';
@@ -214,7 +214,7 @@ async function settledOnServer(attachmentId: string): Promise<boolean> {
   try {
     const r = await api<FileStatusResult>('files.status', { attachmentIds: [attachmentId] });
     const state = r.states[attachmentId];
-    return state === 'done' || state === 'lost';
+    return state === 'done' || state === 'lost' || state === 'missing';
   } catch {
     return false;
   }
@@ -354,7 +354,9 @@ async function uploadPhotos(force: boolean): Promise<boolean> {
           }
           // W48: the photo's bytes are gone from this phone. Its entry can never succeed; the survey
           // is shown as failed with the reason instead of being counted as synced without it. The
-          // server keeps the photo listed as expected (Files state "pending").
+          // server keeps the photo listed as expected (Files state "pending"). W108: the server is told,
+          // so the admin panel shows it as not on the phone.
+          await reportNotOnPhone([entry.attachmentId!]);
           await db.transaction('rw', db.outbox, db.surveys, async () => {
             await db.outbox.delete(entry.seq!);
             await db.surveys.update(entry.surveyId, {
@@ -416,6 +418,61 @@ async function uploadPhotos(force: boolean): Promise<boolean> {
   return !stopped;
 }
 
+/** W108: tells the server which of its expected photos this phone no longer has (best effort). */
+async function reportNotOnPhone(ids: string[]): Promise<void> {
+  for (let i = 0; i < ids.length; i += 200) {
+    try {
+      await api<FilesNotOnPhoneResult>('files.notOnPhone', { attachmentIds: ids.slice(i, i + 200) });
+    } catch {
+      // Next check tries again.
+    }
+  }
+}
+
+const RECONCILE_KEY = 'mqi-photo-check';
+const RECONCILE_EVERY_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * W108: once this phone's queue is empty (at most every 6 hours), its photos are checked against the
+ * server's list of photos still expected from this surveyor. One this phone still has but no longer
+ * queues goes back in the queue; one it no longer has is reported, so the admin panel shows it as "not
+ * on the phone" instead of waiting for it for ever (the phone said "Nothing waiting to sync").
+ */
+export async function reconcilePhotos(force = false): Promise<void> {
+  if ((await db.outbox.filter((e) => e.kind === 'photo').count()) > 0) return;
+  let last = 0;
+  try {
+    last = Number(localStorage.getItem(RECONCILE_KEY) ?? 0);
+  } catch {
+    // storage blocked: check every time
+  }
+  if (!force && Date.now() - last < RECONCILE_EVERY_MS) return;
+  const { pending } = await api<FilesMineResult>('files.mine');
+  const gone: string[] = [];
+  let requeued = false;
+  const now = new Date().toISOString();
+  for (const id of pending) {
+    const row = await db.photos.get(id);
+    const survey = row ? await db.surveys.get(row.surveyId) : undefined;
+    const bytes = row && survey && !row.evicted ? await loadPhoto(id).catch(() => null) : null;
+    if (row && survey && bytes) {
+      await db.transaction('rw', db.outbox, db.surveys, db.photos, async () => {
+        await db.photos.update(id, { uploaded: false });
+        await db.outbox.add({ kind: 'photo', surveyId: row.surveyId, attachmentId: id, createdAt: now });
+        await db.surveys.update(row.surveyId, { status: 'uploading', syncedAt: undefined, attempts: 0, nextAttemptAt: 0 });
+      });
+      requeued = true;
+    } else gone.push(id);
+  }
+  if (gone.length) await reportNotOnPhone(gone);
+  try {
+    localStorage.setItem(RECONCILE_KEY, String(Date.now()));
+  } catch {
+    // storage blocked
+  }
+  if (requeued) notifyChanged();
+}
+
 function setLastSync(iso: string) {
   try {
     localStorage.setItem(LAST_SYNC_KEY, iso);
@@ -431,6 +488,11 @@ async function run(force: boolean): Promise<void> {
       await saveOwnSurveys((await api<PullResult>('sync.pull')).surveys);
     } catch {
       // The list of past surveys is a convenience; it refreshes next time.
+    }
+    try {
+      await reconcilePhotos();
+    } catch {
+      // W108: a check, not the sync; it runs again next time.
     }
   }
   await enforcePhotoBudget();

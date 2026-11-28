@@ -824,3 +824,57 @@ describe('W107 public Minor defects page', () => {
     expect(code(call('public.photo', { attachmentId: 'nope' }))).toBe('NOT_FOUND');
   });
 });
+
+describe('W108 photo uploads under load; photos no longer on the phone', () => {
+  function uploadOne(t: string, attachmentId: string, bytes: Uint8Array) {
+    return call<UploadResult>('files.upload', { attachmentId, chunkIndex: 0, chunkCount: 1, totalSize: bytes.length, data: base64Encode(bytes) }, t);
+  }
+
+  test('a one-chunk photo takes the server lock once (the claim), and once more only for a new folder', () => {
+    const t = login('surveyor@tcf.test');
+    const one = makeSurvey();
+    const two = makeSurvey();
+    ok(push(t, one, two));
+    const spy = vi.spyOn(env.lock, 'tryLock');
+    ok(uploadOne(t, one.attachments[0]!.id, jpeg(1000, 7)));
+    expect(spy).toHaveBeenCalledTimes(2); // claim + the survey's new folder
+    spy.mockClear();
+    // Same campus and date, another survey: its own folder is new too; a second photo of a known folder needs only the claim.
+    ok(uploadOne(t, two.attachments[0]!.id, jpeg(1000, 9)));
+    const firstFolderLocks = spy.mock.calls.length;
+    expect(firstFolderLocks).toBeLessThanOrEqual(2);
+    expect(Table.of(env, 'FILES', 'attachmentId').lookup(one.attachments[0]!.id)?.state).toBe('done');
+    spy.mockRestore();
+  });
+
+  test('files.mine lists only my photos still expected; files.notOnPhone marks them; the admin panel counts them apart', () => {
+    const t = login('surveyor@tcf.test');
+    const item = makeSurvey();
+    ok(push(t, item));
+    const id = item.attachments[0]!.id;
+    expect(ok(call<{ pending: string[] }>('files.mine', {}, t)).pending).toEqual([id]);
+    // Another user cannot mark my photo.
+    expect(ok(call<{ marked: number }>('files.notOnPhone', { attachmentIds: [id] }, login('admin@tcf.test'))).marked).toBe(0);
+    expect(ok(call<{ marked: number }>('files.notOnPhone', { attachmentIds: [id, 'nope'] }, t)).marked).toBe(1);
+    expect(ok(call<{ pending: string[] }>('files.mine', {}, t)).pending).toEqual([]);
+    expect(ok(call<{ states: Record<string, string> }>('files.status', { attachmentIds: [id] }, t)).states[id]).toBe('missing');
+
+    env.clock.now += 25 * 60 * 60 * 1000; // a day later
+    const stalled = ok(call<{ surveys: { surveyId: string; waiting: number; notOnPhone?: number }[] }>('files.stalled', {}, login('admin@tcf.test')));
+    expect(stalled.surveys.find((s) => s.surveyId === item.survey.id)).toMatchObject({ waiting: 0, notOnPhone: 1 });
+
+    // If the phone does find it after all, it still uploads.
+    ok(uploadOne(t, id, jpeg(1000, 11)));
+    expect(Table.of(env, 'FILES', 'attachmentId').lookup(id)?.state).toBe('done');
+  });
+
+  test('a received photo is never marked missing', () => {
+    const t = login('surveyor@tcf.test');
+    const item = makeSurvey();
+    ok(push(t, item));
+    const id = item.attachments[0]!.id;
+    ok(uploadOne(t, id, jpeg(1000, 5)));
+    expect(ok(call<{ marked: number }>('files.notOnPhone', { attachmentIds: [id] }, t)).marked).toBe(0);
+    expect(Table.of(env, 'FILES', 'attachmentId').lookup(id)?.state).toBe('done');
+  });
+});

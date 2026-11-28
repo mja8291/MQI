@@ -9,7 +9,7 @@ import { handleRequest } from '../../../../gas/src/core/router';
 import { Table } from '../../../../gas/src/core/system';
 import { AUTH_REQUIRED_EVENT } from '../auth/events';
 import { db, enforcePhotoBudget, getDraft, getDrafts, putPhoto, queueSurvey, retrySurvey, saveDraft, setMeta } from './db';
-import { backoffMs, flushPendingSubmissions } from './sync';
+import { backoffMs, flushPendingSubmissions, reconcilePhotos } from './sync';
 
 let env: MemoryEnv;
 let offline = false;
@@ -432,5 +432,62 @@ describe('sync engine', () => {
     expect(await db.surveys.get(sent.id)).toBeUndefined();
     await saveDraft({ surveyId: sent.id, savedAt: new Date().toISOString(), schoolName: 'X', state: {} as never });
     expect(await db.drafts.get(sent.id)).toBeUndefined();
+  });
+});
+
+describe('W108: photos the server expects but the phone no longer queues', () => {
+  const fileState = (attachmentId: string) => Table.of(env, 'FILES', 'attachmentId').lookup(attachmentId)?.state;
+
+  /** Sends the answers only: every photo upload finds no connection, so the run stops there. */
+  async function answersOnly(s: SubmittedSurvey): Promise<string> {
+    const real = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      if ((JSON.parse(String(init.body)) as { action: string }).action === 'files.upload') throw new TypeError('Failed to fetch');
+      return real(url, init);
+    });
+    await flushPendingSubmissions();
+    vi.stubGlobal('fetch', real);
+    await db.surveys.update(s.id, { nextAttemptAt: 0 }); // the retry wait is over
+    expect(rows(s.id)).toHaveLength(1);
+    return (await db.photos.toArray())[0]!.id;
+  }
+
+  test('a photo gone from the phone mid-upload is reported: the server stops waiting for it', async () => {
+    const s = await makeQueued({ photoBytes: 5000 });
+    const id = await answersOnly(s);
+    await db.photos.clear();
+    await flushPendingSubmissions();
+    expect(fileState(id)).toBe('missing');
+  });
+
+  test('a photo still on the phone but out of its queue goes back in the queue and is sent', async () => {
+    const s = await makeQueued({ photoBytes: 5000 });
+    const id = await answersOnly(s);
+    await db.outbox.clear(); // the queue lost it; the photo and the survey are still on the phone
+    await db.surveys.update(s.id, { status: 'synced' });
+    await reconcilePhotos(true);
+    expect(await db.outbox.where('surveyId').equals(s.id).count()).toBe(1);
+    await flushPendingSubmissions();
+    expect(fileState(id)).toBe('done');
+    expect(photoRows(s.id)).toHaveLength(1);
+  });
+
+  test('a photo the phone no longer has at all is reported "not on the phone"', async () => {
+    const s = await makeQueued({ photoBytes: 5000 });
+    const id = await answersOnly(s);
+    await db.outbox.clear();
+    await db.photos.clear();
+    await db.surveys.clear();
+    await reconcilePhotos(true);
+    expect(fileState(id)).toBe('missing');
+    // Not again within 6 hours unless forced, and nothing is asked while photos are still queued.
+    let asked = 0;
+    const real = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      if ((JSON.parse(String(init.body)) as { action: string }).action === 'files.mine') asked++;
+      return real(url, init);
+    });
+    await reconcilePhotos();
+    expect(asked).toBe(0);
   });
 });

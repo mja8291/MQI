@@ -87,6 +87,8 @@ export interface CryptoPort {
 export interface DrivePort {
   /** Finds or creates a nested folder under the photo root; returns its id. */
   ensureFolder(path: string[]): string;
+  /** W108: a folder already found or made (kept 6 hours), without the lock; null when not known yet. */
+  cachedFolder(path: string[]): string | null;
   createFile(folderId: string, name: string, mime: string, bytes: Uint8Array): string;
   /** Starts a resumable upload session; returns an opaque session handle. */
   startResumable(folderId: string, name: string, mime: string, totalBytes: number): string;

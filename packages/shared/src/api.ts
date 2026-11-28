@@ -145,7 +145,21 @@ export const fileGetPayload = z.object({ attachmentId: z.string().max(64) });
  * "unknown": no such photo of yours. The phone asks only about photos it can't read or no longer has.
  */
 export const fileStatusPayload = z.object({ attachmentIds: z.array(z.string().max(64)).min(1).max(50) });
-export type FileState = 'done' | 'lost' | 'pending' | 'unknown';
+/** W108: "missing": the surveyor's phone reported it no longer has the photo (it can't be sent). */
+export type FileState = 'done' | 'lost' | 'missing' | 'pending' | 'unknown';
+
+/**
+ * W108: the phone checks its photos against the server once its queue is empty. files.mine lists the
+ * caller's photos the server still expects; files.notOnPhone marks the ones the phone no longer has,
+ * so the admin panel shows them as "not on the phone" instead of waiting for them for ever.
+ */
+export interface FilesMineResult {
+  pending: string[];
+}
+export const filesNotOnPhonePayload = z.object({ attachmentIds: z.array(z.string().max(64)).min(1).max(200) });
+export interface FilesNotOnPhoneResult {
+  marked: number;
+}
 
 /**
  * W90: admin view of surveys whose photos have waited more than a day after the answers arrived,
@@ -162,6 +176,8 @@ export interface StalledUpload {
   since: string;
   /** Last time any photo of this survey arrived (ISO), or "" when none has. */
   lastReceived: string;
+  /** W108: photos the surveyor's phone reported it no longer has (not counted in waiting). */
+  notOnPhone?: number;
 }
 export interface StalledUploadsResult {
   surveys: StalledUpload[];
@@ -439,6 +455,9 @@ export const ACTIONS = [
   'files.status',
   // W90: surveys whose photos have waited more than a day (admins).
   'files.stalled',
+  // W108: the caller's photos the server still expects; photos the phone no longer has.
+  'files.mine',
+  'files.notOnPhone',
   'dashboard.get',
   'schools.list',
   'schools.siblingExternal',

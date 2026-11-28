@@ -34,6 +34,8 @@ const ROUTES: Record<ActionName, Route> = {
   'files.get': { handler: files.get, permission: 'surveyDownload' },
   'files.status': { handler: files.status, permission: 'survey' },
   'files.stalled': { handler: (c) => files.stalled(c), permission: 'users' },
+  'files.mine': { handler: (c) => files.mine(c), permission: 'survey' },
+  'files.notOnPhone': { handler: files.notOnPhone, permission: 'survey' },
   'dashboard.get': { handler: (c) => reads.dashboard(c), permission: 'dashboard' },
   'schools.list': { handler: (c) => reads.schools(c) },
   'schools.siblingExternal': { handler: reads.siblingExternal, permission: 'survey' },

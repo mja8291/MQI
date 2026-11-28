@@ -88,6 +88,12 @@ export function StalledUploads() {
                     <div className="text-[12px] text-ink-soft">
                       {who ? "" : `${s.surveyor} · `}
                       {s.waiting} of {s.total} photos waiting · answers {ago(s.since)} · last photo {ago(s.lastReceived)}
+                      {/* W108: the phone reported it no longer has these; they can't be sent from it. */}
+                      {s.notOnPhone ? (
+                        <span className="block text-band-poor font-semibold">
+                          {s.notOnPhone} {s.notOnPhone === 1 ? "photo is" : "photos are"} no longer on the phone and can&apos;t be sent (file from a draft report or mark lost)
+                        </span>
+                      ) : null}
                     </div>
                   </li>
                 ))}

@@ -265,6 +265,9 @@ export const gasCrypto: CryptoPort = {
 
 /** Drive: folders under PHOTOS_FOLDER_ID; files are never shared publicly. */
 const drive: DrivePort = {
+  cachedFolder(path) {
+    return CacheService.getScriptCache().get(`fld:${path.join('/')}`);
+  },
   ensureFolder(path) {
     const key = `fld:${path.join('/')}`;
     const c = CacheService.getScriptCache();
