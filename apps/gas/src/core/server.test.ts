@@ -778,3 +778,49 @@ describe('W75 admin creates and deletes accounts', () => {
     expect(code(call('admin.users.delete', { userId: 'nobody' }, admin))).toBe('NOT_FOUND');
   });
 });
+
+describe('W107 public Minor defects page', () => {
+  function uploadOne(t: string, attachmentId: string, bytes: Uint8Array) {
+    return call<UploadResult>('files.upload', { attachmentId, chunkIndex: 0, chunkCount: 1, totalSize: bytes.length, data: base64Encode(bytes) }, t);
+  }
+
+  test('works without a session, lists only minor defects, and serves only their photos', () => {
+    const t = login('surveyor@tcf.test');
+    const minorPhoto = ids();
+    const safetyPhoto = ids();
+    const item = makeSurvey({
+      locations: [
+        location(
+          'Roof 1',
+          'Roof',
+          {
+            'Access to roof area /tanks': 'Very Poor',
+            'Roof Screeding/roof drainage': 'Very Poor',
+            'Water Storage (Overhead Tank)': 'Ok',
+            'External Plumbing': 'Good',
+            'Grill Gate': 'N/A',
+            'Solar Panels/Inverter/Batteries': 'Good',
+            Plaster: 'Good',
+            Masonry: 'Good',
+          },
+          { 'Access to roof area /tanks': [minorPhoto], 'Roof Screeding/roof drainage': [safetyPhoto] },
+        ),
+      ],
+    });
+    ok(push(t, item));
+    ok(uploadOne(t, minorPhoto, jpeg(1000, 13)));
+    ok(uploadOne(t, safetyPhoto, jpeg(1000, 17)));
+
+    const res = ok(call<{ campuses: { campus: string; defects: { item: string }[]; photos: { id: string }[] }[] }>('public.minorDefects', {}));
+    expect(res.campuses).toHaveLength(1);
+    expect(res.campuses[0]!.campus).toBe('OGS Trust Campus');
+    expect(res.campuses[0]!.defects.map((d) => d.item).join()).toMatch(/Access to roof/);
+    expect(res.campuses[0]!.photos.map((p) => p.id)).toEqual([minorPhoto]);
+    expect(JSON.stringify(res)).not.toMatch(/APM|ASM|Principal|surveyor@/);
+
+    expect(ok(call<{ data: string }>('public.photo', { attachmentId: minorPhoto })).data).toBe(base64Encode(jpeg(1000, 13)));
+    // A safety photo, or any id the page doesn't list, is not served without a session.
+    expect(code(call('public.photo', { attachmentId: safetyPhoto }))).toBe('NOT_FOUND');
+    expect(code(call('public.photo', { attachmentId: 'nope' }))).toBe('NOT_FOUND');
+  });
+});

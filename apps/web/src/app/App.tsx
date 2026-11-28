@@ -30,6 +30,7 @@ const Category = lazy(() => import('@/pages/survey/locations/category/page'));
 const Review = lazy(() => import('@/pages/survey/review/page'));
 const Done = lazy(() => import('@/pages/survey/done/page'));
 const MyAssessment = lazy(() => import('@/pages/my-assessments/page'));
+const MinorDefects = lazy(() => import('@/pages/minor-defects/page'));
 
 /**
  * Provider order as in v1's root layout: SurveyProvider sits outside AuthGate so a session
@@ -57,6 +58,7 @@ export function App() {
                   <Route path="/dashboard" element={<Dashboard />} />
                   <Route path="/admin" element={<Admin />} />
                   <Route path="/my-assessments" element={<MyAssessment />} />
+                  <Route path="/minor-defects" element={<MinorDefects />} />
                   <Route
                     path="/survey"
                     element={

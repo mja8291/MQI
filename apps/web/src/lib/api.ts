@@ -28,7 +28,8 @@ export class ApiCallError extends Error {
 /** One bar of signal can "connect" and then never answer: a slow answer counts as none. */
 const TIMEOUT_MS = 45_000;
 /** W83: sending a whole survey (answers, and the list of its photos) may take longer on a busy server. */
-const SLOW_ACTIONS: Record<string, number> = { 'sync.push': 90_000 };
+// W107: the Minor defects list is worked out from every survey when the server's copy is older than 10 minutes.
+const SLOW_ACTIONS: Record<string, number> = { 'sync.push': 90_000, 'public.minorDefects': 120_000 };
 
 export async function rawCall<T>(action: string, payload: unknown, session?: string | null): Promise<ApiResponse<T>> {
   // W70: the working sign is on while the server is being asked.

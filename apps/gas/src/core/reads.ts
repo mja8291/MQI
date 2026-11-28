@@ -1,5 +1,5 @@
-import { ATTACHMENTS_TAB, campusDetail, campusTracker, MAINTENANCE_COLUMNS, campusDetailsPayload, reportCampus, summarizeMaintenance, CAMPUS_ADDITIONS_TAB, applyCampusAdditions, PLAN_TAB, RM_PLAN_TAB, campusBreakup, markRmPlanned, parsePlan, rmPlanIds, RESPONSES_TAB, SHARED_LOCATION_TYPES, cellCondition, isUnsafe, migrateLocationType, rubricGroupsForLocation, siblingExternalPayload, buildDashboard, DASHBOARD_COLUMNS, exportRowsPayload, foundSurveyFromRows, parseSchools, surveyGetPayload } from '@mqi/shared';
-import type { ExportSummaryResult, PlanCampus, LastMaintenance, ReportCampus, Condition, DashboardData,ExportRowsResult, FoundSurvey, LocationType, SchoolsResult, SharedLocation, SiblingExternalResult } from '@mqi/shared';
+import { base64Encode, fileGetPayload, minorDefects, ATTACHMENTS_TAB, campusDetail, campusTracker, MAINTENANCE_COLUMNS, campusDetailsPayload, reportCampus, summarizeMaintenance, CAMPUS_ADDITIONS_TAB, applyCampusAdditions, PLAN_TAB, RM_PLAN_TAB, campusBreakup, markRmPlanned, parsePlan, rmPlanIds, RESPONSES_TAB, SHARED_LOCATION_TYPES, cellCondition, isUnsafe, migrateLocationType, rubricGroupsForLocation, siblingExternalPayload, buildDashboard, DASHBOARD_COLUMNS, exportRowsPayload, foundSurveyFromRows, parseSchools, surveyGetPayload } from '@mqi/shared';
+import type { FileGetResult, MinorDefectsResult, ExportSummaryResult, PlanCampus, LastMaintenance, ReportCampus, Condition, DashboardData,ExportRowsResult, FoundSurvey, LocationType, SchoolsResult, SharedLocation, SiblingExternalResult } from '@mqi/shared';
 import type { Ctx } from './context';
 import { fail } from './errors';
 import { Table } from './system';
@@ -125,6 +125,44 @@ export function exportSummary(ctx: Ctx): ExportSummaryResult {
     const detail = campusDetail(rows, plan, fullSchools(ctx).schools);
     return { detail, tracker: campusTracker(detail, plan), generatedAt: ctx.nowIso };
   });
+}
+
+/** W107: the public Minor defects page is worked out at most every 10 minutes (it needs no sign-in). */
+const MINOR_TTL = 10 * 60;
+
+/** W107: public.minorDefects — each campus's latest survey's minor defects and their photos (no staff names). */
+export function minorDefectsPublic(ctx: Ctx): MinorDefectsResult {
+  return cached(ctx.env, 'public.minor.v1', MINOR_TTL, () => {
+    const header = ctx.env.responses.header(RESPONSES_TAB) ?? [];
+    const last = ctx.env.responses.lastRow(RESPONSES_TAB);
+    const rows = last > 1 ? ctx.env.responses.readRows(RESPONSES_TAB, 2, last - 1).map((cells) => toRow(header, cells)) : [];
+    const files = Table.of(ctx.env, 'FILES', 'attachmentId')
+      .all()
+      .filter((f) => f.driveFileId && f.surveyId)
+      .map((f) => ({ attachmentId: f.attachmentId ?? '', surveyId: f.surveyId ?? '', itemName: f.itemName ?? '', locationName: f.locationName ?? '' }));
+    const notes = columnRows(ctx.env, ATTACHMENTS_TAB, ['Survey ID', 'Item Name', 'Location Name', 'Note'])
+      .filter((r) => (r['Note'] ?? '').trim())
+      .map((r) => ({ surveyId: r['Survey ID'] ?? '', itemName: r['Item Name'] ?? '', locationName: r['Location Name'] ?? '', note: r['Note'] ?? '' }));
+    return { generatedAt: ctx.nowIso, campuses: minorDefects(rows, files, notes) };
+  });
+}
+
+/**
+ * W107: public.photo — one photo for the Minor defects page. Only photos the page lists (minor items
+ * rated Poor or Very Poor, roof upkeep) are served; any other id is "not found". Throttled overall.
+ */
+export function publicPhoto(ctx: Ctx, raw: unknown): FileGetResult {
+  const { attachmentId } = fileGetPayload.parse(raw);
+  const key = `rl:publicphoto:${Math.floor(ctx.nowMs / 60_000)}`;
+  const n = Number(ctx.env.cache.get(key) ?? 0) + 1;
+  ctx.env.cache.put(key, String(n), 120);
+  if (n > 600) return fail('RATE_LIMITED', 'Too many photos opened just now. Try again in a minute.');
+  const listed = minorDefectsPublic(ctx).campuses.some((c) => c.photos.some((p) => p.id === attachmentId));
+  if (!listed) return fail('NOT_FOUND', 'Photo not found.');
+  const f = Table.of(ctx.env, 'FILES', 'attachmentId').lookup(attachmentId);
+  if (!f?.driveFileId) return fail('NOT_FOUND', 'Photo not found.');
+  const file = ctx.env.drive.read(f.driveFileId);
+  return { mimeType: file.mime, data: base64Encode(file.bytes) };
 }
 
 function withBreakup(ctx: Ctx, d: DashboardData): DashboardData {

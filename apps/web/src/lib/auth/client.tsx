@@ -171,7 +171,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
-const PUBLIC_PATHS = ['/signin', '/signup', '/privacy', '/terms'];
+// W107: the Minor defects page opens without sign-in.
+const PUBLIC_PATHS = ['/signin', '/signup', '/privacy', '/terms', '/minor-defects'];
 
 /** Keeps signed-out devices on the sign-in/sign-up pages, and signed-in ones off them (FR-AUTH-4). */
 export function AuthGate({ children }: { children: React.ReactNode }) {

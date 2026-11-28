@@ -463,8 +463,11 @@ export const ACTIONS = [
   'budget.scenario.save',
   'budget.scenario.delete',
   'budget.zones.save',
+  // W107: the Minor defects page (no sign-in): campuses' minor defects, and only their photos.
+  'public.minorDefects',
+  'public.photo',
 ] as const;
 export type ActionName = (typeof ACTIONS)[number];
 
 /** Actions callable without a session. */
-export const PUBLIC_ACTIONS: readonly ActionName[] = ['auth.signup', 'auth.login', 'client.log'];
+export const PUBLIC_ACTIONS: readonly ActionName[] = ['auth.signup', 'auth.login', 'client.log', 'public.minorDefects', 'public.photo'];

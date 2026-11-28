@@ -57,6 +57,9 @@ const ROUTES: Record<ActionName, Route> = {
   'budget.scenario.save': { handler: (c, p) => withLock(c, () => budget.saveScenario(c, p)), permission: 'budget' },
   'budget.scenario.delete': { handler: (c, p) => withLock(c, () => budget.deleteScenario(c, p)), permission: 'budget' },
   'budget.zones.save': { handler: (c, p) => withLock(c, () => budget.saveZones(c, p)), permission: 'budget' },
+  // W107: the Minor defects page, open without sign-in (PUBLIC_ACTIONS).
+  'public.minorDefects': { handler: (c) => reads.minorDefectsPublic(c) },
+  'public.photo': { handler: reads.publicPhoto },
 };
 
 /** Sanitised client error (no tokens, no personal data), throttled so it cannot flood the sheet. */
