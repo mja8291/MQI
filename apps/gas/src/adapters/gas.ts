@@ -315,6 +315,19 @@ const drive: DrivePort = {
     const blob = DriveApp.getFileById(fileId).getBlob();
     return { mime: blob.getContentType() ?? 'application/octet-stream', bytes: fromGas(blob.getBytes()) };
   },
+  thumbnail(fileId, px) {
+    // W109: Drive's own preview of the photo, asked for at `px` (its link ends "=s220"); null when
+    // Drive has none yet (a file just made), and the caller sends the photo itself.
+    const auth = { Authorization: `Bearer ${ScriptApp.getOAuthToken()}` };
+    const meta = UrlFetchApp.fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?fields=thumbnailLink`, { headers: auth, muteHttpExceptions: true });
+    if (meta.getResponseCode() !== 200) return null;
+    const link = (JSON.parse(meta.getContentText()) as { thumbnailLink?: string }).thumbnailLink;
+    if (!link) return null;
+    const res = UrlFetchApp.fetch(link.replace(/=s\d+$/, `=s${px}`), { headers: auth, muteHttpExceptions: true });
+    if (res.getResponseCode() !== 200) return null;
+    const blob = res.getBlob();
+    return { mime: blob.getContentType() ?? 'image/jpeg', bytes: fromGas(blob.getBytes()) };
+  },
   viewUrl: (fileId) => `https://drive.google.com/file/d/${fileId}/view?usp=drivesdk`,
 };
 

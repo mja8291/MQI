@@ -138,6 +138,8 @@ export interface UploadResult {
 }
 
 export const fileGetPayload = z.object({ attachmentId: z.string().max(64) });
+/** W109: the Minor defects page asks for a small preview ("thumb") or the photo itself ("full"). */
+export const publicPhotoPayload = z.object({ attachmentId: z.string().max(64), size: z.enum(['thumb', 'full']).default('full') });
 
 /**
  * W89: where the server stands on some of the caller's photos. "done": received (also when the QA/QC

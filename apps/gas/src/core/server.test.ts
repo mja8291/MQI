@@ -819,6 +819,10 @@ describe('W107 public Minor defects page', () => {
     expect(JSON.stringify(res)).not.toMatch(/APM|ASM|Principal|surveyor@/);
 
     expect(ok(call<{ data: string }>('public.photo', { attachmentId: minorPhoto })).data).toBe(base64Encode(jpeg(1000, 13)));
+    // W109: a thumbnail falls back to the photo when Drive has no preview yet, and is kept for the next visit.
+    expect(ok(call<{ data: string }>('public.photo', { attachmentId: minorPhoto, size: 'thumb' })).data).toBe(base64Encode(jpeg(1000, 13)));
+    expect(env.cache.get(`pthumb:${minorPhoto}`)).toBeTruthy();
+    expect(code(call('public.photo', { attachmentId: minorPhoto, size: 'huge' }))).toBe('VALIDATION');
     // A safety photo, or any id the page doesn't list, is not served without a session.
     expect(code(call('public.photo', { attachmentId: safetyPhoto }))).toBe('NOT_FOUND');
     expect(code(call('public.photo', { attachmentId: 'nope' }))).toBe('NOT_FOUND');

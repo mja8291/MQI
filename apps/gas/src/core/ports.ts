@@ -95,6 +95,8 @@ export interface DrivePort {
   /** Sends bytes [start, start+len). Returns the file id once the last byte is received. */
   putChunk(session: string, bytes: Uint8Array, start: number, totalBytes: number): { done: boolean; fileId?: string };
   read(fileId: string): { mime: string; bytes: Uint8Array };
+  /** W109: Drive's preview of an image, about `px` on its long side; null when there is none yet. */
+  thumbnail(fileId: string, px: number): { mime: string; bytes: Uint8Array } | null;
   /** The link written to the attachments tab (Drive's webViewLink). */
   viewUrl(fileId: string): string;
 }

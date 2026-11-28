@@ -215,6 +215,10 @@ export class MemoryDrive implements DrivePort {
     this.sessions.delete(session);
     return { done: true, fileId: this.createFile(s.folderId, s.name, s.mime, all) };
   }
+  /** W109: the fake has no previews (as Drive for a file just made): the caller falls back to the photo. */
+  thumbnail(_fileId: string, _px: number): { mime: string; bytes: Uint8Array } | null {
+    return null;
+  }
   read(fileId: string): { mime: string; bytes: Uint8Array } {
     const f = this.files.get(fileId);
     if (!f) throw new Error('No such file');

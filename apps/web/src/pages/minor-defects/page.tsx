@@ -1,29 +1,62 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Camera, Download, Link2, X } from "lucide-react";
-import type { FileGetResult, MinorDefectCampus, MinorDefectPhoto, MinorDefectsResult } from "@mqi/shared";
-import { ScreenShell } from "@/components/ui/ScreenShell";
+import { Check, FileDown, Link2, Search, X } from "lucide-react";
+import type { MinorDefectCampus, MinorDefectsResult } from "@mqi/shared";
 import { api } from "@/lib/api";
+import { CampusRow, itemCounts } from "./CampusRow";
+import type { ItemCount } from "./CampusRow";
+import { Viewer } from "./Viewer";
 
 /**
- * W107 (2026-11-28): Minor defects, open without sign-in, for Operations staff. Each campus's latest
- * survey: the minor (*) items rated Poor or Very Poor, an unclean roof or blocked rain spouts, and
- * the photos of those defects only. Region and Area filters (kept in the link, so a filtered view can
- * be shared); a photo opens full size on click, with Download (right-click → Save image also works).
+ * W107/W109 (2026-11-29): Minor defects, open without sign-in, for Operations and other teams. One
+ * row per campus (latest actual survey) in three columns: the campus and its location (area); its
+ * minor (*) items rated Very Poor or Poor, each item once with how many places; and the photos of
+ * those defects (and of an unclean roof or blocked rain spouts) as thumbnails. Filters live in the
+ * address, so a filtered view can be shared; rows render 20 at a time and thumbnails load as they
+ * come into view, so the page stays light on a phone.
  */
 
-const sel = "w-full rounded-[10px] border border-border bg-white px-3 py-2 text-[13px] text-ink";
-const fileSafe = (s: string) => s.replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, " ").trim();
+type Sort = "defects" | "veryPoor" | "name" | "recent";
+const SORTS: { value: Sort; label: string }[] = [
+  { value: "defects", label: "Most defects" },
+  { value: "veryPoor", label: "Most Very Poor" },
+  { value: "recent", label: "Latest survey" },
+  { value: "name", label: "Campus A–Z" },
+];
+const PAGE = 20;
+/** Excel reads a CSV as UTF-8 only when it starts with this mark. */
+const BOM = String.fromCharCode(0xfeff);
 
-function readParams() {
-  const q = new URLSearchParams(window.location.search);
-  return { region: q.get("region") ?? "", area: q.get("area") ?? "", search: q.get("q") ?? "" };
+interface Row {
+  c: MinorDefectCampus;
+  items: ItemCount[];
+  veryPoor: number;
+  poor: number;
 }
+
+interface Filters {
+  region: string;
+  area: string;
+  item: string;
+  q: string;
+  sort: Sort;
+}
+
+function readFilters(): Filters {
+  const p = new URLSearchParams(window.location.search);
+  const sort = p.get("sort") as Sort | null;
+  return { region: p.get("region") ?? "", area: p.get("area") ?? "", item: p.get("item") ?? "", q: p.get("q") ?? "", sort: SORTS.some((s) => s.value === sort) ? sort! : "defects" };
+}
+
+const field = "h-10 w-full rounded-xl border border-border bg-white px-3 text-[13px] text-ink focus:border-brand focus:outline-none";
 
 export default function MinorDefectsPage() {
   const [data, setData] = useState<MinorDefectsResult | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [{ region, area, search }, setFilters] = useState(readParams);
+  const [f, setF] = useState<Filters>(readFilters);
+  const [visible, setVisible] = useState(PAGE);
+  const [viewer, setViewer] = useState<{ c: MinorDefectCampus; i: number } | null>(null);
   const [copied, setCopied] = useState(false);
+  const sentinel = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     document.title = "Minor defects — TCF MQI";
@@ -36,27 +69,70 @@ export default function MinorDefectsPage() {
     };
   }, []);
 
-  // The filters live in the address, so the link can be copied and shared as it is.
+  // The filters live in the address: the link can be copied and shared as it is.
   useEffect(() => {
-    const q = new URLSearchParams();
-    if (region) q.set("region", region);
-    if (area) q.set("area", area);
-    if (search) q.set("q", search);
-    const s = q.toString();
+    const p = new URLSearchParams();
+    if (f.region) p.set("region", f.region);
+    if (f.area) p.set("area", f.area);
+    if (f.item) p.set("item", f.item);
+    if (f.q) p.set("q", f.q);
+    if (f.sort !== "defects") p.set("sort", f.sort);
+    const s = p.toString();
     window.history.replaceState(null, "", `${window.location.pathname}${s ? `?${s}` : ""}`);
-  }, [region, area, search]);
+    setVisible(PAGE);
+  }, [f]);
 
-  const campuses = useMemo(() => data?.campuses ?? [], [data]);
-  const regions = useMemo(() => [...new Set(campuses.map((c) => c.region).filter(Boolean))].sort(), [campuses]);
-  const areas = useMemo(
-    () => [...new Set(campuses.filter((c) => !region || c.region === region).map((c) => c.area).filter(Boolean))].sort(),
-    [campuses, region],
+  const rows: Row[] = useMemo(
+    () =>
+      (data?.campuses ?? []).map((c) => {
+        const items = itemCounts(c);
+        return { c, items, veryPoor: c.defects.filter((d) => d.level === "veryPoor").length, poor: c.defects.filter((d) => d.level === "poor").length };
+      }),
+    [data],
   );
-  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = campuses.filter(
-    (c) => (!region || c.region === region) && (!area || c.area === area) && words.every((w) => c.campus.toLowerCase().includes(w)),
+  const regions = useMemo(() => [...new Set(rows.map((r) => r.c.region).filter(Boolean))].sort(), [rows]);
+  const areas = useMemo(() => [...new Set(rows.filter((r) => !f.region || r.c.region === f.region).map((r) => r.c.area).filter(Boolean))].sort(), [rows, f.region]);
+  const inPlace = useMemo(() => rows.filter((r) => (!f.region || r.c.region === f.region) && (!f.area || r.c.area === f.area)), [rows, f.region, f.area]);
+  const itemOptions = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const r of inPlace) for (const it of r.items) n.set(it.item, (n.get(it.item) ?? 0) + 1);
+    return [...n].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [inPlace]);
+
+  const shown = useMemo(() => {
+    const words = f.q.toLowerCase().split(/\s+/).filter(Boolean);
+    const list = inPlace.filter((r) => (!f.item || r.items.some((it) => it.item === f.item)) && words.every((w) => `${r.c.campus} ${r.c.location}`.toLowerCase().includes(w)));
+    const by: Record<Sort, (a: Row, b: Row) => number> = {
+      defects: (a, b) => b.veryPoor + b.poor - (a.veryPoor + a.poor) || b.veryPoor - a.veryPoor,
+      veryPoor: (a, b) => b.veryPoor - a.veryPoor || b.poor - a.poor,
+      recent: (a, b) => b.c.date.localeCompare(a.c.date),
+      name: () => 0,
+    };
+    return [...list].sort((a, b) => by[f.sort](a, b) || a.c.campus.localeCompare(b.c.campus));
+  }, [inPlace, f.item, f.q, f.sort]);
+
+  const totals = useMemo(
+    () => ({
+      campuses: shown.length,
+      veryPoor: shown.reduce((n, r) => n + r.veryPoor, 0),
+      poor: shown.reduce((n, r) => n + r.poor, 0),
+      photos: shown.reduce((n, r) => n + r.c.photos.length, 0),
+    }),
+    [shown],
   );
-  const defectCount = shown.reduce((n, c) => n + c.defects.length, 0);
+
+  // Rows render 20 at a time as the list is scrolled.
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el) return;
+    const io = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && setVisible((v) => v + PAGE), { rootMargin: "800px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [shown.length, visible]);
+
+  const set = (patch: Partial<Filters>) => setF((x) => ({ ...x, ...patch }));
+  const onOpen = useCallback((c: MinorDefectCampus, i: number) => setViewer({ c, i }), []);
+  const anyFilter = Boolean(f.region || f.area || f.item || f.q);
 
   const copyLink = async () => {
     try {
@@ -68,191 +144,208 @@ export default function MinorDefectsPage() {
     }
   };
 
+  const downloadCsv = () => {
+    const q = (s: string | number) => `"${String(s).replace(/"/g, '""')}"`;
+    const lines = [["Region", "Area", "Location", "Campus", "Survey date", "Item", "Very Poor (places)", "Poor (places)", "Photos"].map(q).join(",")];
+    for (const r of shown)
+      for (const it of r.items)
+        if (!f.item || it.item === f.item)
+          lines.push([r.c.region, r.c.area, r.c.location, r.c.campus, r.c.date, it.item, it.veryPoor, it.poor, r.c.photos.filter((p) => p.item === it.item).length].map(q).join(","));
+    const url = URL.createObjectURL(new Blob([BOM + lines.join("\r\n")], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `Minor defects${f.region ? ` - ${f.region}` : ""}${f.area ? ` - ${f.area}` : ""}${f.item ? ` - ${f.item}` : ""}.csv`.replace(/[\\/:*?"<>|]+/g, "-");
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   return (
-    <ScreenShell wide>
-      <header className="pb-3">
-        <h1 className="text-[20px] font-bold text-brand-deep">Minor defects</h1>
-        <p className="text-[12.5px] text-ink-soft leading-snug">
-          School-maintained (*) items rated Poor or Very Poor, and roofs not clean or rain spouts not clear, from each campus&apos;s latest MQI survey, with their photos.
-          {data ? ` Updated ${new Date(data.generatedAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}.` : ""}
-        </p>
+    <div className="min-h-screen bg-surface">
+      {/* Header */}
+      <header className="bg-brand-deep text-white">
+        <div className="mx-auto max-w-7xl px-4 pb-5 pt-[max(1.25rem,env(safe-area-inset-top))] md:px-6">
+          <p className="text-[11.5px] font-semibold uppercase tracking-[0.12em] text-white/60">TCF · MQI school maintenance</p>
+          <h1 className="mt-1 font-display text-[24px] font-bold leading-tight md:text-[28px]">Minor defects</h1>
+          <p className="mt-1 max-w-3xl text-[13px] leading-snug text-white/75">
+            School-maintained (*) items rated Very Poor or Poor, and roofs not clean or rain spouts not clear, from each campus&apos;s latest MQI survey, with photos.
+            {data ? ` Updated ${new Date(data.generatedAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}.` : ""}
+          </p>
+          <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Totals for this view">
+            <Stat label="Campuses" value={totals.campuses} />
+            <Stat label="Very Poor" value={totals.veryPoor} tone="poor" hint="item ratings" />
+            <Stat label="Poor" value={totals.poor} tone="average" hint="item ratings" />
+            <Stat label="Photos" value={totals.photos} />
+          </dl>
+        </div>
       </header>
 
-      <section aria-label="Filters" className="grid gap-2 md:grid-cols-4 mb-3">
-        <label className="text-[11.5px] text-ink-soft">
-          Region
-          <select className={sel} value={region} onChange={(e) => setFilters({ region: e.target.value, area: "", search })}>
-            <option value="">All regions</option>
-            {regions.map((r) => (
-              <option key={r} value={r}>
-                {r}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="text-[11.5px] text-ink-soft">
-          Area
-          <select className={sel} value={area} onChange={(e) => setFilters({ region, area: e.target.value, search })}>
-            <option value="">All areas</option>
-            {areas.map((a) => (
-              <option key={a} value={a}>
-                {a}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="text-[11.5px] text-ink-soft">
-          Campus
-          <input className={sel} value={search} placeholder="Search a campus" onChange={(e) => setFilters({ region, area, search: e.target.value })} />
-        </label>
-        <div className="flex items-end">
-          <button type="button" onClick={copyLink} className="w-full inline-flex items-center justify-center gap-1.5 rounded-[10px] border border-border bg-white px-3 py-2 text-[13px] font-semibold text-brand-deep">
-            <Link2 size={15} /> {copied ? "Link copied" : "Copy link to this view"}
-          </button>
-        </div>
-      </section>
-
-      {error ? <p className="text-[13px] text-band-poor">{error}</p> : null}
-      {!data && !error ? <p className="text-[13px] text-ink-soft">Loading…</p> : null}
-      {data ? (
-        <p className="text-[12.5px] text-ink-soft mb-2" data-testid="minor-summary">
-          {shown.length} {shown.length === 1 ? "campus" : "campuses"} · {defectCount} {defectCount === 1 ? "defect" : "defects"}
-        </p>
-      ) : null}
-
-      <div className="grid gap-3 pb-10">
-        {shown.map((c) => (
-          <CampusCard key={c.surveyId} c={c} />
-        ))}
-        {data && !shown.length ? <p className="text-[13px] text-ink-soft">No minor defects for this selection.</p> : null}
-      </div>
-    </ScreenShell>
-  );
-}
-
-/** Photo bytes are loaded once per page visit and kept as object URLs (so right-click → Save works). */
-const photoUrls = new Map<string, Promise<string>>();
-function photoUrl(id: string): Promise<string> {
-  let p = photoUrls.get(id);
-  if (!p) {
-    p = api<FileGetResult>("public.photo", { attachmentId: id }).then((r) => {
-      const bytes = Uint8Array.from(atob(r.data), (ch) => ch.charCodeAt(0));
-      return URL.createObjectURL(new Blob([bytes], { type: r.mimeType || "image/jpeg" }));
-    });
-    p.catch(() => photoUrls.delete(id));
-    photoUrls.set(id, p);
-  }
-  return p;
-}
-
-function CampusCard({ c }: { c: MinorDefectCampus }) {
-  const [showPhotos, setShowPhotos] = useState(false);
-  return (
-    <article className="rounded-xl border border-border bg-card px-3.5 py-3" aria-label={c.campus}>
-      <div className="flex flex-wrap items-baseline gap-x-2">
-        <h2 className="text-[14.5px] font-semibold text-ink">{c.campus}</h2>
-        <span className="text-[12px] text-ink-soft">
-          {c.region} · {c.area} · surveyed {c.date}
-          {c.minorScore != null ? ` · minor items ${Math.round(c.minorScore)}%` : ""}
-        </span>
-      </div>
-      <ul className="mt-2 grid gap-1">
-        {c.defects.map((d, i) => (
-          <li key={i} className="text-[12.5px] text-ink flex gap-2">
-            <span className={`shrink-0 mt-[3px] h-2.5 w-2.5 rounded-full ${d.level === "veryPoor" ? "bg-band-poor" : "bg-band-average"}`} aria-hidden />
-            <span>
-              <span className="text-ink-soft">{d.place}</span> · {d.item} · <span className={d.level === "veryPoor" ? "text-band-poor font-semibold" : "font-semibold"}>{d.rating}</span>
+      {/* Filters */}
+      <section aria-label="Filters" className="z-20 border-b border-border bg-surface/95 backdrop-blur supports-[backdrop-filter]:bg-surface/80 md:sticky md:top-0">
+        <div className="mx-auto grid max-w-7xl grid-cols-2 gap-2 px-4 py-3 md:grid-cols-[1fr_1fr_1.3fr_1.3fr_1fr_auto] md:px-6">
+          <label className="text-[11px] font-semibold text-ink-soft">
+            Region
+            <select className={field} value={f.region} onChange={(e) => set({ region: e.target.value, area: "" })}>
+              <option value="">All regions</option>
+              {regions.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-[11px] font-semibold text-ink-soft">
+            Area
+            <select className={field} value={f.area} onChange={(e) => set({ area: e.target.value })}>
+              <option value="">All areas</option>
+              {areas.map((a) => (
+                <option key={a} value={a}>
+                  {a}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-[11px] font-semibold text-ink-soft">
+            Defect item
+            <select className={field} value={f.item} onChange={(e) => set({ item: e.target.value })}>
+              <option value="">All items</option>
+              {itemOptions.map(([name, n]) => (
+                <option key={name} value={name}>
+                  {name} ({n})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-[11px] font-semibold text-ink-soft">
+            Campus or location
+            <span className="relative block">
+              <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-faint" aria-hidden />
+              <input className={`${field} pl-9`} value={f.q} placeholder="Search" onChange={(e) => set({ q: e.target.value })} />
             </span>
-          </li>
-        ))}
-      </ul>
-      {c.photos.length ? (
-        showPhotos ? (
-          <Photos campus={c.campus} photos={c.photos} />
-        ) : (
-          <button type="button" onClick={() => setShowPhotos(true)} className="mt-2 inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-brand-deep">
-            <Camera size={15} /> Show photos ({c.photos.length})
-          </button>
-        )
-      ) : (
-        <p className="mt-2 text-[11.5px] text-ink-faint">No photos taken of these defects.</p>
-      )}
-    </article>
-  );
-}
-
-function Photos({ campus, photos }: { campus: string; photos: MinorDefectPhoto[] }) {
-  const [urls, setUrls] = useState<Record<string, string | "error">>({});
-  const [open, setOpen] = useState<MinorDefectPhoto | null>(null);
-  const alive = useRef(true);
-
-  useEffect(() => {
-    alive.current = true;
-    // Three at a time, so a campus with many photos doesn't flood the server.
-    let next = 0;
-    const worker = async () => {
-      while (alive.current && next < photos.length) {
-        const p = photos[next++]!;
-        try {
-          const u = await photoUrl(p.id);
-          if (alive.current) setUrls((m) => ({ ...m, [p.id]: u }));
-        } catch {
-          if (alive.current) setUrls((m) => ({ ...m, [p.id]: "error" }));
-        }
-      }
-    };
-    void Promise.all([worker(), worker(), worker()]);
-    return () => {
-      alive.current = false;
-    };
-  }, [photos]);
-
-  const nameOf = useCallback((p: MinorDefectPhoto) => `${fileSafe(`${campus} - ${p.place} - ${p.item}`)}.jpg`, [campus]);
-
-  return (
-    <>
-      <div className="mt-2 grid grid-cols-2 md:grid-cols-4 gap-2">
-        {photos.map((p) => {
-          const u = urls[p.id];
-          return (
-            <figure key={p.id} className="rounded-lg border border-border bg-white overflow-hidden">
-              {u && u !== "error" ? (
-                <button type="button" className="block w-full" onClick={() => setOpen(p)} aria-label={`Open photo: ${p.place} · ${p.item}`}>
-                  <img src={u} alt={`${p.place} · ${p.item} · ${p.rating}`} className="w-full h-32 object-cover" />
-                </button>
-              ) : (
-                <div className="h-32 grid place-items-center text-[11.5px] text-ink-faint">{u === "error" ? "Couldn't load" : "Loading…"}</div>
-              )}
-              <figcaption className="px-2 py-1.5 text-[11px] text-ink-soft leading-snug">
-                {p.place} · {p.item} · <span className="font-semibold text-ink">{p.rating}</span>
-                {p.note ? <span className="block italic">“{p.note}”</span> : null}
-                {u && u !== "error" ? (
-                  <a href={u} download={nameOf(p)} className="mt-1 inline-flex items-center gap-1 font-semibold text-brand-deep">
-                    <Download size={13} /> Download
-                  </a>
-                ) : null}
-              </figcaption>
-            </figure>
-          );
-        })}
-      </div>
-      {open && urls[open.id] && urls[open.id] !== "error" ? (
-        <div role="dialog" aria-modal="true" aria-label="Photo" className="fixed inset-0 z-50 bg-black/85 flex flex-col" onClick={() => setOpen(null)}>
-          <div className="flex items-center gap-3 px-4 py-3 text-white text-[13px]" onClick={(e) => e.stopPropagation()}>
-            <span className="flex-1 min-w-0 truncate">
-              {campus} · {open.place} · {open.item} · {open.rating}
-            </span>
-            <a href={urls[open.id]} download={nameOf(open)} className="inline-flex items-center gap-1 font-semibold">
-              <Download size={16} /> Download
-            </a>
-            <button type="button" onClick={() => setOpen(null)} aria-label="Close photo">
-              <X size={20} />
+          </label>
+          <label className="text-[11px] font-semibold text-ink-soft">
+            Sort
+            <select className={field} value={f.sort} onChange={(e) => set({ sort: e.target.value as Sort })}>
+              {SORTS.map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="col-span-2 flex items-end gap-2 md:col-span-1">
+            <button type="button" onClick={copyLink} className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-border bg-white px-3 text-[13px] font-semibold text-brand-deep hover:bg-brand-tint md:flex-none" title="Copy a link that opens with these filters">
+              {copied ? <Check size={15} /> : <Link2 size={15} />} {copied ? "Copied" : "Copy link"}
+            </button>
+            <button type="button" onClick={downloadCsv} disabled={!shown.length} className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-brand px-3 text-[13px] font-semibold text-white hover:bg-brand-deep disabled:opacity-50 md:flex-none" title="Download this list as a spreadsheet (CSV)">
+              <FileDown size={15} /> CSV
             </button>
           </div>
-          <img src={urls[open.id]} alt={`${open.place} · ${open.item}`} className="flex-1 min-h-0 w-full object-contain" onClick={(e) => e.stopPropagation()} />
-          {open.note ? <p className="px-4 py-3 text-white/90 text-[13px] italic">“{open.note}”</p> : null}
         </div>
-      ) : null}
-    </>
+        {anyFilter ? (
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-1.5 px-4 pb-2.5 text-[12px] md:px-6">
+            {[
+              f.region && { k: "region", label: f.region, clear: { region: "", area: "" } },
+              f.area && { k: "area", label: f.area, clear: { area: "" } },
+              f.item && { k: "item", label: f.item, clear: { item: "" } },
+              f.q && { k: "q", label: `“${f.q}”`, clear: { q: "" } },
+            ]
+              .filter(Boolean)
+              .map((chip) => {
+                const c = chip as { k: string; label: string; clear: Partial<Filters> };
+                return (
+                  <button key={c.k} type="button" onClick={() => set(c.clear)} className="inline-flex items-center gap-1 rounded-full bg-brand-tint px-2.5 py-1 font-semibold text-brand-deep hover:bg-border" aria-label={`Remove filter ${c.label}`}>
+                    {c.label} <X size={13} />
+                  </button>
+                );
+              })}
+            <button type="button" onClick={() => set({ region: "", area: "", item: "", q: "" })} className="ml-1 text-ink-soft underline-offset-2 hover:underline">
+              Clear all
+            </button>
+          </div>
+        ) : null}
+      </section>
+
+      <main className="mx-auto max-w-7xl px-4 pb-16 pt-4 md:px-6">
+        {error ? <p className="rounded-xl bg-band-poor-tint px-4 py-3 text-[13px] text-band-poor">{error}</p> : null}
+        {!data && !error ? <Skeleton /> : null}
+
+        {data ? (
+          <>
+            <p className="mb-2 text-[12.5px] text-ink-soft" data-testid="minor-summary">
+              {totals.campuses} {totals.campuses === 1 ? "campus" : "campuses"} · {totals.veryPoor + totals.poor} {totals.veryPoor + totals.poor === 1 ? "defect" : "defects"}
+            </p>
+            {shown.length ? (
+              <div className="mb-2 hidden grid-cols-[minmax(180px,0.8fr)_minmax(220px,1fr)_minmax(300px,2fr)] gap-x-6 px-5 text-[11px] font-semibold uppercase tracking-wide text-ink-faint md:grid" aria-hidden>
+                <span>Campus · location (area)</span>
+                <span>Defects by item · Very Poor / Poor</span>
+                <span>Photos of the defects</span>
+              </div>
+            ) : null}
+            <div className="grid gap-3">
+              {shown.slice(0, visible).map((r) => (
+                <CampusRow key={r.c.surveyId} c={r.c} items={r.items} focusItem={f.item} onOpen={onOpen} />
+              ))}
+            </div>
+            {visible < shown.length ? (
+              <div ref={sentinel} className="py-6 text-center text-[12.5px] text-ink-faint">
+                Showing {visible} of {shown.length} campuses…
+              </div>
+            ) : null}
+            {!shown.length ? (
+              <div className="rounded-2xl border border-dashed border-border bg-card px-6 py-12 text-center">
+                <p className="text-[14px] font-semibold text-ink">No minor defects for this selection</p>
+                {anyFilter ? (
+                  <button type="button" onClick={() => set({ region: "", area: "", item: "", q: "" })} className="mt-2 text-[13px] font-semibold text-brand-deep underline-offset-2 hover:underline">
+                    Clear the filters
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+          </>
+        ) : null}
+      </main>
+
+      {viewer ? <Viewer campus={viewer.c} start={viewer.i} onClose={() => setViewer(null)} /> : null}
+    </div>
+  );
+}
+
+function Stat({ label, value, tone, hint }: { label: string; value: number; tone?: "poor" | "average"; hint?: string }) {
+  const dot = tone === "poor" ? "bg-[#ff8a8a]" : tone === "average" ? "bg-[#f3b46b]" : "bg-white/40";
+  return (
+    <div className="rounded-xl bg-white/[0.08] px-3 py-2.5 ring-1 ring-white/10">
+      <dt className="flex items-center gap-1.5 text-[11.5px] text-white/70">
+        <span className={`h-2 w-2 rounded-full ${dot}`} aria-hidden />
+        {label}
+        {hint ? <span className="text-white/40">· {hint}</span> : null}
+      </dt>
+      <dd className="mt-0.5 font-display text-[22px] font-bold leading-none tabular-nums">{value.toLocaleString("en-GB")}</dd>
+    </div>
+  );
+}
+
+function Skeleton() {
+  return (
+    <div className="grid gap-3" aria-label="Loading">
+      <p className="text-[12.5px] text-ink-soft">Loading the list… the first visit in a while can take up to a minute.</p>
+      {[0, 1, 2].map((k) => (
+        <div key={k} className="grid animate-pulse gap-6 rounded-2xl border border-border bg-card p-5 md:grid-cols-[0.9fr_1.2fr_1.6fr]">
+          <div className="space-y-2">
+            <div className="h-4 w-3/4 rounded bg-border" />
+            <div className="h-3 w-1/2 rounded bg-border" />
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="h-6 w-28 rounded-lg bg-border" />
+            ))}
+          </div>
+          <div className="grid grid-cols-4 gap-2">
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="aspect-square rounded-xl bg-border" />
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }

@@ -39,3 +39,14 @@ describe('W107 minor defects', () => {
     expect(minorDefects(training, files)).toHaveLength(0);
   });
 });
+
+describe('W109 campus location', () => {
+  it('town and city from the school list, the same name once', () => {
+    const schools = [{ schoolId: '289', name: 'Shirin Sultan Dossa Campus XVI', region: 'South', area: 'Kolachi', town: 'Karachi', city: 'Karachi' }];
+    const [c] = minorDefects(FIXTURE_ROWS, [], [], schools);
+    expect(c!.location).toBe('Karachi');
+    const [d] = minorDefects(FIXTURE_ROWS, [], [], [{ ...schools[0]!, town: 'Lyari' }]);
+    expect(d!.location).toBe('Lyari, Karachi');
+    expect(minorDefects(FIXTURE_ROWS, [])[0]!.location).toBe('');
+  });
+});

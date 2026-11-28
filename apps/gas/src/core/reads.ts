@@ -1,4 +1,4 @@
-import { base64Encode, fileGetPayload, minorDefects, ATTACHMENTS_TAB, campusDetail, campusTracker, MAINTENANCE_COLUMNS, campusDetailsPayload, reportCampus, summarizeMaintenance, CAMPUS_ADDITIONS_TAB, applyCampusAdditions, PLAN_TAB, RM_PLAN_TAB, campusBreakup, markRmPlanned, parsePlan, rmPlanIds, RESPONSES_TAB, SHARED_LOCATION_TYPES, cellCondition, isUnsafe, migrateLocationType, rubricGroupsForLocation, siblingExternalPayload, buildDashboard, DASHBOARD_COLUMNS, exportRowsPayload, foundSurveyFromRows, parseSchools, surveyGetPayload } from '@mqi/shared';
+import { base64Encode, publicPhotoPayload, minorDefects, ATTACHMENTS_TAB, campusDetail, campusTracker, MAINTENANCE_COLUMNS, campusDetailsPayload, reportCampus, summarizeMaintenance, CAMPUS_ADDITIONS_TAB, applyCampusAdditions, PLAN_TAB, RM_PLAN_TAB, campusBreakup, markRmPlanned, parsePlan, rmPlanIds, RESPONSES_TAB, SHARED_LOCATION_TYPES, cellCondition, isUnsafe, migrateLocationType, rubricGroupsForLocation, siblingExternalPayload, buildDashboard, DASHBOARD_COLUMNS, exportRowsPayload, foundSurveyFromRows, parseSchools, surveyGetPayload } from '@mqi/shared';
 import type { FileGetResult, MinorDefectsResult, ExportSummaryResult, PlanCampus, LastMaintenance, ReportCampus, Condition, DashboardData,ExportRowsResult, FoundSurvey, LocationType, SchoolsResult, SharedLocation, SiblingExternalResult } from '@mqi/shared';
 import type { Ctx } from './context';
 import { fail } from './errors';
@@ -129,10 +129,13 @@ export function exportSummary(ctx: Ctx): ExportSummaryResult {
 
 /** W107: the public Minor defects page is worked out at most every 10 minutes (it needs no sign-in). */
 const MINOR_TTL = 10 * 60;
+/** W109: thumbnails are asked of Drive at this size (long side, px): sharp at 2x in a 200 px tile. */
+const THUMB_PX = 480;
 
 /** W107: public.minorDefects — each campus's latest survey's minor defects and their photos (no staff names). */
 export function minorDefectsPublic(ctx: Ctx): MinorDefectsResult {
-  return cached(ctx.env, 'public.minor.v1', MINOR_TTL, () => {
+  // 'public.minor.v2' (W109): each campus carries its location.
+  return cached(ctx.env, 'public.minor.v2', MINOR_TTL, () => {
     const header = ctx.env.responses.header(RESPONSES_TAB) ?? [];
     const last = ctx.env.responses.lastRow(RESPONSES_TAB);
     const rows = last > 1 ? ctx.env.responses.readRows(RESPONSES_TAB, 2, last - 1).map((cells) => toRow(header, cells)) : [];
@@ -143,7 +146,7 @@ export function minorDefectsPublic(ctx: Ctx): MinorDefectsResult {
     const notes = columnRows(ctx.env, ATTACHMENTS_TAB, ['Survey ID', 'Item Name', 'Location Name', 'Note'])
       .filter((r) => (r['Note'] ?? '').trim())
       .map((r) => ({ surveyId: r['Survey ID'] ?? '', itemName: r['Item Name'] ?? '', locationName: r['Location Name'] ?? '', note: r['Note'] ?? '' }));
-    return { generatedAt: ctx.nowIso, campuses: minorDefects(rows, files, notes) };
+    return { generatedAt: ctx.nowIso, campuses: minorDefects(rows, files, notes, fullSchools(ctx).schools) };
   });
 }
 
@@ -152,17 +155,31 @@ export function minorDefectsPublic(ctx: Ctx): MinorDefectsResult {
  * rated Poor or Very Poor, roof upkeep) are served; any other id is "not found". Throttled overall.
  */
 export function publicPhoto(ctx: Ctx, raw: unknown): FileGetResult {
-  const { attachmentId } = fileGetPayload.parse(raw);
+  const { attachmentId, size } = publicPhotoPayload.parse(raw);
   const key = `rl:publicphoto:${Math.floor(ctx.nowMs / 60_000)}`;
   const n = Number(ctx.env.cache.get(key) ?? 0) + 1;
   ctx.env.cache.put(key, String(n), 120);
   if (n > 600) return fail('RATE_LIMITED', 'Too many photos opened just now. Try again in a minute.');
   const listed = minorDefectsPublic(ctx).campuses.some((c) => c.photos.some((p) => p.id === attachmentId));
   if (!listed) return fail('NOT_FOUND', 'Photo not found.');
+  // W109: a thumbnail is kept 6 hours, so a page opened again loads from the cache.
+  const thumbKey = `pthumb:${attachmentId}`;
+  if (size === 'thumb') {
+    const hit = ctx.env.cache.get(thumbKey);
+    if (hit) return JSON.parse(hit) as FileGetResult;
+  }
   const f = Table.of(ctx.env, 'FILES', 'attachmentId').lookup(attachmentId);
   if (!f?.driveFileId) return fail('NOT_FOUND', 'Photo not found.');
-  const file = ctx.env.drive.read(f.driveFileId);
-  return { mimeType: file.mime, data: base64Encode(file.bytes) };
+  const file = (size === 'thumb' ? ctx.env.drive.thumbnail(f.driveFileId, THUMB_PX) : null) ?? ctx.env.drive.read(f.driveFileId);
+  const out: FileGetResult = { mimeType: file.mime, data: base64Encode(file.bytes) };
+  if (size === 'thumb' && out.data.length < 95_000) {
+    try {
+      ctx.env.cache.put(thumbKey, JSON.stringify(out), 6 * 60 * 60);
+    } catch {
+      // too big to keep: read again next time
+    }
+  }
+  return out;
 }
 
 function withBreakup(ctx: Ctx, d: DashboardData): DashboardData {

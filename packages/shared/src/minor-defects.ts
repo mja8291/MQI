@@ -2,6 +2,14 @@ import { latestSurveys } from './export/campus-summary';
 import { buildReportModel, reportSourceFromFound } from './report/model';
 import type { SheetRow } from './read-models';
 import { RUBRIC_GROUPS } from './rubric/items';
+import type { School } from './types';
+
+/** W109: "Korangi, Karachi": town and city, the same name once. */
+function locationOf(s: School | undefined): string {
+  if (!s) return '';
+  const parts = [s.town, s.city].map((x) => (x ?? '').trim()).filter(Boolean);
+  return [...new Set(parts.map((p) => p.toLowerCase()))].map((k) => parts.find((p) => p.toLowerCase() === k)!).join(', ');
+}
 
 /**
  * W107 (2026-11-28): the public Minor defects page for Operations staff. For each campus's latest
@@ -35,6 +43,8 @@ export interface MinorDefectCampus {
   campus: string;
   region: string;
   area: string;
+  /** W109: town and city from the school list ("" when unknown). */
+  location: string;
   surveyId: string;
   /** YYYY-MM-DD. */
   date: string;
@@ -75,7 +85,8 @@ function placeOf(label: string): string {
 const MINOR_ITEMS =new Set(RUBRIC_GROUPS.filter((g) => g.principalMaintained).map((g) => g.name));
 
 /** Campuses with at least one minor defect, most defects first. */
-export function minorDefects(rows: readonly SheetRow[], files: readonly MinorPhotoFile[], notes: readonly MinorNote[] = []): MinorDefectCampus[] {
+export function minorDefects(rows: readonly SheetRow[], files: readonly MinorPhotoFile[], notes: readonly MinorNote[] = [], schools: readonly School[] = []): MinorDefectCampus[] {
+  const schoolById = new Map(schools.map((sc) => [sc.schoolId, sc]));
   const filesBySurvey = new Map<string, MinorPhotoFile[]>();
   for (const f of files) filesBySurvey.set(f.surveyId, [...(filesBySurvey.get(f.surveyId) ?? []), f]);
   const notesBySurvey = new Map<string, MinorNote[]>();
@@ -112,6 +123,7 @@ export function minorDefects(rows: readonly SheetRow[], files: readonly MinorPho
       campus: found.campusName,
       region: found.region,
       area: found.area,
+      location: locationOf(schoolById.get(found.schoolId ?? '')),
       surveyId: found.surveyId,
       date: found.submittedAt.slice(0, 10),
       minorScore: model.minor.minor.score,
