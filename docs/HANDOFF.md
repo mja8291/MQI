@@ -1,7 +1,7 @@
 # MQI v2 — Handoff for a new Claude session
 
-Written 2026-11-11 after **W66**; updated 2026-11-14 after **W72**, 2026-11-17 after **W76**, 2026-11-21 after **W84** and 2026-11-23 after **W90** (latest code commit `fff8292`, everything pushed to `main`).
-Read this first, then `README.md`, then the newest rows of `docs/parity-notes.md` (one row per work item W1–W90; it is the project's change log and decision record). The R&M Budget site (W78) has its own note: `docs/rm-budget.md`.
+Written 2026-11-11 after **W66**; updated 2026-11-14 after **W72**, 2026-11-17 after **W76**, 2026-11-21 after **W84**, 2026-11-23 after **W90** and 2026-11-29 after **W110** (latest code commit `794f5cd`; W91–W110 are committed on `main`).
+Read this first, then `README.md`, then the newest rows of `docs/parity-notes.md` (one row per work item W1–W110; it is the project's change log and decision record). The R&M Budget site (W78, reworked W91–W103) has its own note: `docs/rm-budget.md` (written at W78; the W91–W103 changes are in `parity-notes.md` and in §3 below).
 
 ---
 
@@ -18,9 +18,10 @@ Read this first, then `README.md`, then the newest rows of `docs/parity-notes.md
 
 | | Web | API (Apps Script deployment ID, same URL every deploy) | Current version |
 |---|---|---|---|
-| Production | https://tcfmqi.web.app | `AKfycbzTivMQLta6b4lNEjuiFFanlNN6f6A5RxYEhnN2rATS_Ey4ZivBgVfZ-c_3dzOUZYa3` | API @34 (rubric 2026-11-18) |
-| Staging | https://tcfmqi-staging.web.app | `AKfycbwsqkM66cHVFVslpJfrRCpUP9GxCoDfRtq2dI1IOh_LFtncjHkwIrerl4ieNwLnIYGHhg` | API @32 (rubric 2026-11-18) |
-| R&M Budget (W78) | https://tcfmqi-budget.web.app (staging https://tcfmqi-budget-staging.web.app) | same API as above | Cost Managers and Admins only; no service worker |
+| Production | https://tcfmqi.web.app | `AKfycbzTivMQLta6b4lNEjuiFFanlNN6f6A5RxYEhnN2rATS_Ey4ZivBgVfZ-c_3dzOUZYa3` | API @44 (rubric 2026-11-18) |
+| Staging | https://tcfmqi-staging.web.app | `AKfycbwsqkM66cHVFVslpJfrRCpUP9GxCoDfRtq2dI1IOh_LFtncjHkwIrerl4ieNwLnIYGHhg` | API @43 (rubric 2026-11-18) |
+| R&M Budget (W78) | https://tcfmqi-budget.web.app (staging https://tcfmqi-budget-staging.web.app) | same API as above | Cost Managers and Admins only (Reviewers see "under construction", W91); no service worker |
+| **Minor Defects Highlighted** (W107–W110) | https://tcfmqi.web.app/minor-defects | same API (`public.minorDefects`, `public.photo`) | **Open to anyone with the address, no sign-in** (the user chose a fully open page); for Operations staff |
 
 - Android: a Trusted Web Activity `app.web.mqi_app_tcf.pk` (v1's Play Store listing reused; see `android/README.md` and `apps/web/env/.env.production`). **Signing is done by the user, never by Claude.**
 - Repo: https://github.com/mja8291/MQI. It is **public**, so never commit personal data (names, emails, phone numbers) or secrets.
@@ -104,12 +105,20 @@ docs/             parity-notes.md (decision log per W item), migration/cutover/p
   - **Minor items report for the Principal** (W70, `renderMinorReportPdf`): minor items rated Poor/Very Poor by location (plus roof upkeep), and their photos only. "MIN" box on dashboard rows, button on the Done screen.
   - The offline draft download (`draft-export.ts`) builds the same report from the phone.
   - `surveys.get` now returns the current rubric's columns and the unsafe parts per location.
+- **Suggested structural type (W104).** Options now include **LGS (Light Gauge Structure)**, **LGS (Light Gauge Structure) + RCC (Hybrid)** and **Other (Mention)**; Other opens a box and is stored as `Other: <words>` (`BUILDING_STRUCTURE_OPTIONS`, `BUILDING_STRUCTURE_OTHER_PREFIX` in `rubric/content.ts`; schema in `survey.ts`; Review page). No rubric version change.
+- **Minor Defects Highlighted page (W107, redesigned W109, W110)** — `apps/web/src/pages/minor-defects/` (`page.tsx`, `CampusRow.tsx`, `Viewer.tsx`, `photos.ts`), shared `packages/shared/src/minor-defects.ts`.
+  - **Public:** `/minor-defects` is in `PUBLIC_PATHS` (`lib/auth/client.tsx`); the server actions `public.minorDefects` and `public.photo` are in `PUBLIC_ACTIONS`. No staff names are sent. `public.photo` serves **only** photos the list shows (minor-item defect photos and roof upkeep), throttled to 600 a minute.
+  - **Data:** each campus's latest actual survey (training left out), built with the PDF report's rules (`buildReportModel`): minor (*) items rated Poor/Very Poor, plus the roof upkeep answers renamed **Rain spouts unclear (blocked)** and **Roof unclean (dirt/vegetation)** (place Roof, rated Poor) which come **first**; photos ordered rain spouts → roof → minor Safety items (`safety` flag) → Very Poor → Poor. Location (town, city) from the campus list. Server cache key **`public.minor.v3`**, 10 minutes; the first build reads the whole responses tab (about 20 s).
+  - **Page:** title "Minor Defects Highlighted", subtitle "Minor Items highlighted in the MQI Drive to be maintained at School level." (the user's words; no totals cards). Three columns per campus: campus and location (area); defects **by item** with Very Poor/Poor counts (no places); photo thumbnails with captions (5, the 5th carrying "+N more photos"). Filters Region, Area, Defect item, search, sort, all kept in the address (Copy link); CSV of the view. Rows render 20 at a time.
+  - **Light:** thumbnails are Drive's own previews at 480 px (`drive.thumbnail` → Drive API `thumbnailLink`, `=s480`, about 36 KB against 171 KB; kept 6 h under `pthumb:<id>`; falls back to the photo), loaded as they come into view, 4 at a time. The viewer loads the full photo, ← → through a campus's photos, Download "Campus - Place - Item (n).jpg", right-click → Save image.
+- **Photo upload load (W108).** Each upload used to take the server lock 3–4 times, so all phones' photos went through one at a time (about a dozen a minute; 136 "Photo upload stuck … TIMEOUT" ErrorLog lines). Now only the **claim** takes the lock; every later write is that photo's own Files row (rows are only appended), and a folder already made is found from the cache without the lock (`drive.cachedFolder`). The phone waits 90 s per chunk (`SLOW_ACTIONS` in `lib/api.ts`).
+- **Photos no longer on the phone (W108).** When a phone's queue is empty (at most every 6 h, `reconcilePhotos` in `offline/sync.ts`) it asks `files.mine` for its photos the server still expects: one it still has goes back in its queue; one it doesn't is reported with `files.notOnPhone` → Files state **`missing`** (also reported when found gone during upload). Manage users → Photos waiting shows them in red as "no longer on the phone and can't be sent (file from a draft report or mark lost)"; `files.status` answers `missing` and the phone treats it as settled. The panel has a **Surveyor** filter for a private screenshot (W106).
 
 ---
 
 ## 3. Status
 
-**Done and deployed (prod API @34, staging @32, both web apps; budget sites since W78/W82):** W1–W90. Highlights from the latest sessions:
+**Done and deployed (prod API @44, staging @43, both web apps; budget sites since W78, last W103):** W1–W110. Highlights from the latest sessions:
 
 | Item | What |
 |---|---|
@@ -146,16 +155,29 @@ docs/             parity-notes.md (decision log per W item), migration/cutover/p
 | W88 | iPhone: after that refused write Safari couldn't find the other photos ("NotFoundError"), so each run sent 3 photos a survey. Progress always saved with a fresh copy; an unreadable photo is retried after reconnecting to storage (`reconnectDb`) |
 | W89 | New action **files.status**: the phone asks about a photo it can't read or no longer has; "done" or **"lost"** (Files state set by QA/QC) takes it off the queue and frees the survey. the surveyor's photos rescued (see below) |
 | W90 | **Prevention:** photo bytes stored as plain data in their own table `photoBytes` (Dexie v3), written once and never rewritten (older photos move over when first touched); the App asks for persistent storage; **Manage users** opens with "Photos waiting more than a day" (action `files.stalled`, admins) |
+| W91 | **R&M Budget settings:** funding source removed; caps optional (blank = not applied); live Rate/Campuses/Budget with **Pull latest MQI**; List view include/exclude per campus; TBD by region (dropdown); totals. Reviewers see "under construction" |
+| W92 | Budget: **Sibling R&M Plan campuses** (on the R&M Plan list, sharing an e-compound, in no category) costed by their own MQI |
+| W93 | Report page 1: the Critically Unsafe box shows at most 6 lines and continues on page 2 (web PDF) |
+| W94–W99 | Budget settings: Siblings column removed, TBD and Cap columns fold; band breakdown under the Unsafe categories; sibling rows split by MQI band / survey plan; any campus category can be removed; siblings moved out of the categories table into their own table; wording ("not in any category", "MQI known") removed |
+| W100–W102 | Budget siblings: **one simplified table**; siblings of shortlisted campuses shown **by their own MQI band** (Poor, Average, Good, Excellent, No survey), each band with an optional rate (blank = the main campus's category rate, editable). The user: siblings are coupled with their main campus; Critically/Partially Unsafe would already be covered |
+| W103 | **Budget cut:** enter "Budget cut required (Rs M)"; whole campuses (with their siblings) are taken out, bottom category first, highest MQI first, **Unsafe categories never**, landing closest to the target; "Budget cut: trade-off campuses" summary (`applyBudgetCut` in `packages/shared/src/budget/engine.ts`) |
+| W104 | Structural type: **LGS**, **LGS + RCC (Hybrid)**, **Other (Mention)**. Data: six of one surveyor's surveys (17 and 21 Nov) set to LGS in column CD at the user's request (the two 5 Nov ones left Load-Bearing) |
+| W105 | Data: two surveys filed under fake campuses moved (GGPS DALU GURO KAY → Shirin Sultan Dossa Campus - XXVII 284; GGPS ACHAL KAY → The Merali Foundation Awan Dhai Wala 1187). Campus list: **Rename 1187** (v1 had "Aisha Ahmed Shafi & Mariam Abdur Rehman Campus") and **Add 1045-II Nafees Yasin Malik Campus II** (School IDs 2324; 1432) |
+| W106 | Photos waiting more than a day: **Surveyor** filter (only their surveys, their count, the instruction addressed to them) |
+| W107 | **Minor defects page, no sign-in** (`/minor-defects`) |
+| W108 | **Photo uploads under load** (lock only for the claim; 90 s per chunk) and **photos no longer on the phone** (`files.mine`, `files.notOnPhone`, state `missing`, shown apart in the admin panel) |
+| W109 | Minor defects page redesigned: three columns, item filter, CSV, Drive-preview thumbnails loaded in view, photo viewer |
+| W110 | "Minor Defects Highlighted" title and subtitle, no cards; rain spouts unclear and roof unclean first, then minor Safety photos |
 
 **In progress / waiting on the user**
 - **Training sessions** with surveyors started 2026-11-14. Expect feedback and quick fixes. Trainees should open the app once with signal before going on site (Home: "✓ Ready to work offline").
 - **Report photos** (W71): the user confirmed photos show in a report downloaded from the live dashboard after W71. If they go missing again, read the ErrorLog tab ("Campus report: N of M photos not loaded — …").
 - **Umeed Ka Chiragh Campus** (survey 2026-11-13 13:44 UTC) has **no photos** on the server; its surveyor's phone may still hold them (Sync Pending).
-- **20 campuses from the R&M list need the user's decision** (yellow rows in `R&M-list-vs-App-review-2026-11-16.xlsx`, in the "MQI App" folder above the repo): inactive in v1 (Anisa Abaumer Gandhi, Sarfaraz & Shagufta, Syed Kumail Zaidi TBD), possible separate campuses (Lakson Group Campus II, Nafees Yasin Malik Campus II), uncertain matches (Crescent Steel Ibrahim Hyderi, Attock Cement Sakran, Yaqout, Dr. Azimna, Javat Foundation, Al Moiz), and campuses with no ID anywhere (SSDF Dada I/II, Mudassir Sheikha Nabi Bux Soomro I/II, GGPS Shala Khael, Madiha Ilyas Sekha, NJ- Shah Abdul Latif Bhittai, Halima & Abid Jaffery, TCF School Sacha Soda, The Merali Foundation Awan Dhai Wala). Their answers become rows in the "App Campus List Additions" tab (no code change needed).
+- **R&M-list campuses (21 yellow rows in `R&M-list-vs-App-review-2026-11-16.xlsx`, "MQI App" folder above the repo) — ON HOLD by the user (2026-11-28: "keep this for some other time").** Matched on 2026-11-28 by School ID across the Campus Survey Plan, the E-Compound sheet and v1's list, but **not written**: 10 other names (Madiha Ilyas Sekha → 1399; NJ- Shah Abdul Latif Bhittai → 494; Sacha Soda → 687; Al Moiz → 1283; Yaqout → 337; Crescent Steel Ibrahim Hyderi → 71; Javat Foundation → 1143; Dr. Azimna → 1144, the one by spelling only), 1 rename (Attock Cement Sakran = 1361 TBD), 5 adds (1469 Anisa Abaumer Gandhi, 1576 Syed Kumail Zaidi TBD, 1558 Sarfaraz & Shagufta — inactive in v1; 680 GGPS Shala Khel, North West/Nowshera, GK/04/16, School ID 1039; 1560 = Halima & Abid Jaffery, v1 placeholder "TCF Build 27 Naushero Feroz", Upper Sindh/Gambat). No ID anywhere: Lakson Group Campus II, SSDF Dada I/II, Mudassir Sheikha Nabi Bux Soomro I/II. Merali (1187) and Nafees II (1045-II) were done in W105. The user's SMS export `Book SMS.xlsx` (OneDrive Documents) is the best source of Campus/School IDs.
 - **Data correction done 2026-11-16:** survey `01a1e2b5-b03d-782a-80c1-d0384341305b` was filed under GPS KHURSHID ABAD (Campus ID 839) but done at Syed Mohammad Hussain Memorial Campus; moved to Campus ID 1413 / North / Sheikhupura in the response rows 2144–2168, the System Surveys register row 112, and its Drive folder (renamed and moved under North). The now-empty Drive folder "GP Central Punjab" was left in place.
 - **Stuck photos (W83, deployed 2026-11-21):** 774 photos of 14 surveys (16–20 Nov) were still "pending" in the Files register; they go up once the App is opened online. Since W90 the list is on **Manage users → Photos waiting more than a day**.
-- **One surveyor's iPhone (W86–W89, 2026-11-22):** 7 surveys, 211 photos, stuck since 18–20 Nov. All are now on the server: 195 originals from his phone after W87/W88, and **16 Uch Power II photos filed from his draft PDF** (900 px copies, Drive folder "Recovered from draft PDF (900 px)" in that survey's folder; Files rows 6631–6646 marked done; photos-tab rows 8858–8873). The extracted photos and the matching plan are in `tools/fixtures/raw/wajid-rescue/` and `wajid-upload/` (git-ignored raw data; delete when no longer needed). His Sync Pending should empty the next time he opens the App online (W89).
-- **JDW Sugar Mills Campus** (survey `01a201c2…`, an Android phone): 70 of 152 photos received, 82 waiting; single-photo timeouts on 22 Nov, then nothing because the App wasn't open. The surveyor needs to open the App on Wi-Fi and keep it on screen.
+- **One surveyor's iPhone (W86–W89, 2026-11-22):** 7 surveys, 211 photos, stuck since 18–20 Nov. All are now on the server: 195 originals from his phone after W87/W88, and **16 Uch Power II photos filed from his draft PDF** (900 px copies, Drive folder "Recovered from draft PDF (900 px)" in that survey's folder; Files rows 6631–6646 marked done; photos-tab rows 8858–8873). The extracted photos and the matching plan are in two subfolders of `tools/fixtures/raw/` (git-ignored raw data; delete when no longer needed). His Sync Pending should empty the next time he opens the App online (W89).
+- **Photos waiting (29 Nov, before W108 reached phones):** 675 photos "pending" across about 10 surveys, e.g. Fazalillahi Campus-II 151, Roshan Basti 199, JDW Sugar Mills 82, The Shoaib Campus 52, Merali Awan Dhai Wala 40 (none received), Shah Faisal - Sindh Police 13. W108 should clear the slow ones; photos a phone no longer has will turn into "no longer on the phone" once that phone opens the App with nothing left to send (e.g. GBPS Waso Kalhoro (M): 3, two of them Review-page photos).
 - **Four empty Drive folders** "Recovered from draft PDF (900 px)" (in the M.R. & Hamida, Mudassir, TCF Girls Uch and UCH IV survey folders) are owned by the user's personal account; Claude couldn't trash them. The user removes them.
 - **Marking a photo lost:** if a photo can't be recovered (no phone copy, no PDF), set its Files row state (K) to `lost`, with the user's OK. The phone then drops it from its queue (W89) and it leaves the "waiting" list (W90).
 - **R&M Budget (W78):** live, but nobody has signed in yet. An admin must give someone the Cost Manager role; the first "Import campuses" creates the R&M Budget spreadsheet (not yet tried live). Build 2 (regional review, approvals) and Build 3 (phasing, BOQ release) are not started.
@@ -163,10 +185,13 @@ docs/             parity-notes.md (decision log per W item), migration/cutover/p
 - **Duplicate photo folders** from before W82 (e.g. 3 copies for `01a1edc1…` on 18 Nov) are left as they are; photos open by file ID. Merge only if the user asks.
 - `APP_PROFILE.md` and `APP_SCHEMA.json` (repo root, untracked) were written for the user's integration planning on 2026-11-18; not committed.
 - `EvalError … 'unsafe-eval'` from one surveyor's phone on `/survey/locations/category` (ErrorLog, 19 and 21 Nov) is not investigated yet.
-- None of W67–W90 has been tried on a real phone by Claude (the user and surveyors use them).
+- None of W67–W110 has been tried on a real phone by Claude (the user and surveyors use them).
+- **Google Play rejected an Android update (2026-11-28):** no sign-in details for Google's reviewers. Advised the user: create a dedicated Surveyor account in Manage users, set its password once by signing in, put it in Play Console → App content → App access with short instructions (choose purpose **Training**), resubmit, and keep the account active. Claude did not create it (passwords stay with the user).
+- **Drive photo folders of the W105 surveys:** the DALU GURO KAY folder was renamed and moved under North by the user. The Merali survey has no photos.
+- **Budget (W91–W103):** still nobody but admins has used it live; Excel book does not list the budget-cut trade-off campuses yet.
 
 **Exact next steps (in order)**
-1. Check that surveyor's Sync Pending emptied and JDW Sugar Mills' 82 photos arrived (Manage users → Photos waiting more than a day). Then the user's next request. Next work item: **W91**.
+1. Check **Manage users → Photos waiting more than a day** a day after W108: counts should fall, and photos phones no longer have should show as "no longer on the phone". Those need the QA/QC team (file from a draft PDF, or mark `lost` with the user's OK). Then the user's next request. Next work item: **W111**.
 2. Open user-side follow-ups (remind, don't do):
    - The **16 "Survey with App" campuses not in the App list** (W68 workbook `MQI-campus-school-list-2026-11-11.xlsx`, in the folder above the repo): partly covered by W73 (e.g. GGPS Ali Garh); the rest can be added through the "App Campus List Additions" tab once the user gives the details.
    - Trash the 17 trial photos in Drive as the owner account. Claude had no permission; the links are in `Removed trial attachments`.
@@ -206,6 +231,10 @@ docs/             parity-notes.md (decision log per W item), migration/cutover/p
 - **CI:** `apps/budget/e2e/budget.spec.ts` once failed on CI (a retry found leftover scenarios; the source total read 10.00). Fixed in `ac87166` by finding scenarios by address; watch for it.
 - **iPhone (Safari) storage, W86–W90:** never keep a Blob in a row that is later updated: Safari may refuse the rewrite days later and then fail to find other Blobs. Photo bytes live in `photoBytes` (plain ArrayBuffer, put once, only deleted); photo rows hold metadata only. Dexie `update` deep-clones a row and turns an ArrayBuffer field into `{}`, which is why the bytes have their own table. Read a photo with `loadPhoto`/`getPhoto`, delete with `deletePhotos`.
 - **Google Drive connector = engineering account** (since 2026-11-22). The user's personal Drive is full: uploads through it fail with "storage quota exceeded". Google Sheets stays on the user's account. A connector switched on claude.ai doesn't reach a running session; the user reconnects it with /mcp in that session.
+- **The Drive connector can't rename or move the App's photo folders** (its write access covers only files it created, even after a reconnect). Ask the user to do it in Drive, or to sign in in the built-in browser. Reading and searching work.
+- **Public pages and the PWA:** a page in `PUBLIC_PATHS` opens without sign-in; a phone or browser that had the page before gets a new build only after a reload (service worker). The Minor defects list is cached 10 min on the server (`public.minor.v*`): bump the key when its shape changes.
+- **Checking the live Minor defects page from the built-in browser:** when the pane is hidden the page isn't drawn, so in-view loading (thumbnails, rows) never starts. Check the server directly from the page with `fetch(<script.google URL>, {action:'public.photo', payload:{attachmentId, size:'thumb'}})` (the URL is in `performance.getEntriesByType('resource')`).
+- **The server lock and photos (W108):** don't add lock-held work to `files.upload` after the claim; a photo's own row is written without the lock. The Files register is past 11,400 rows.
 - **The auto-mode permission check** refuses some commands: a `node -e` script containing `splice` (looked like a removal), and running a pdf.js render from Playwright. Use the Edit tool, or a script file.
 
 ---
@@ -241,7 +270,9 @@ docs/             parity-notes.md (decision log per W item), migration/cutover/p
 | Manage users | `apps/web/src/pages/admin/page.tsx`, server `apps/gas/src/core/auth.ts` (`createUser`, `deleteUser`) |
 | Campus details and last maintenance for reports (W81) | `packages/shared/src/campus-maintenance.ts`, `reportCampus` in `report/model.ts`, server `campusDetails` in `apps/gas/src/core/reads.ts`, phone `apps/web/src/lib/export/campus.ts` |
 | Export workbook: Tracker, Detail, Descriptive (W84) | `packages/shared/src/export/campus-summary.ts` (server-side `exportSummary` in `reads.ts`), `apps/web/src/lib/export/all-responses-workbook.ts` |
-| Photo upload and sync (W83–W90) | server `apps/gas/src/core/files.ts` (`upload`, `status`, `stalled`), `sync.ts`, `system.ts` (`Table.patch/keys/insertMany`); phone `apps/web/src/lib/offline/sync.ts` (`savePhotoProgress`, `readPhotoPart`, `settledOnServer`), `offline/db.ts` (`photoBytes`, `putPhoto`, `loadPhoto`, `deletePhotos`), `lib/api.ts` (`TIMEOUT`); admin panel `components/admin/StalledUploads.tsx` |
+| Photo upload and sync (W83–W90, W106, W108) | server `apps/gas/src/core/files.ts` (`upload`, `status`, `stalled`, `mine`, `notOnPhone`), `sync.ts`, `system.ts` (`Table.patch/keys/insertMany`), `adapters/gas.ts` (`cachedFolder`, `thumbnail`); phone `apps/web/src/lib/offline/sync.ts` (`savePhotoProgress`, `readPhotoPart`, `settledOnServer`, `reconcilePhotos`), `offline/db.ts` (`photoBytes`, `putPhoto`, `loadPhoto`, `deletePhotos`), `lib/api.ts` (`TIMEOUT`, `SLOW_ACTIONS`); admin panel `components/admin/StalledUploads.tsx` (surveyor filter) |
+| Minor Defects Highlighted page (W107–W110) | `apps/web/src/pages/minor-defects/{page,CampusRow,Viewer,photos}`, shared `packages/shared/src/minor-defects.ts`, server `minorDefectsPublic` / `publicPhoto` in `apps/gas/src/core/reads.ts`; tests `packages/shared/src/w107.test.ts`, `apps/web/e2e/w107.spec.ts` |
+| Structural type options (W104) | `packages/shared/src/rubric/content.ts`, `survey.ts`, `apps/web/src/pages/survey/review/page.tsx`; test `packages/shared/src/w104.test.ts` |
 | R&M Budget site (W78) | `apps/budget/`, engine `packages/shared/src/budget/`, server `apps/gas/src/core/budget.ts`; notes `docs/rm-budget.md` |
 | Decision log | `docs/parity-notes.md` |
 
@@ -341,7 +372,7 @@ npm run deploy:prod -w @mqi/budget
 Budget dev: `npm run dev:api` plus `npm run dev -w @mqi/budget` (port 5174); dev login `costs@tcf.test` (Cost Manager). Budget e2e: `npm run e2e -w @mqi/budget`.
 
 **Conventions**
-- Each change is a numbered work item (next: **W91**). Add a row to `docs/parity-notes.md`, add tests (`packages/shared/src/wNN.test.ts`, `server.test.ts` cases, `apps/web/e2e/wNN.spec.ts` as fits), and write the commit message as one plain sentence ending with `(WNN)`.
+- Each change is a numbered work item (next: **W111**). Add a row to `docs/parity-notes.md`, add tests (`packages/shared/src/wNN.test.ts`, `server.test.ts` cases, `apps/web/e2e/wNN.spec.ts` as fits), and write the commit message as one plain sentence ending with `(WNN)`.
 - Commit messages end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - Work on `main` (the user's setup; there are no PRs).
 
