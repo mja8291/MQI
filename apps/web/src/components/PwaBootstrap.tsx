@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Workbox } from "workbox-window";
 import { UPGRADE_EVENT } from "@/lib/api";
-import { startSyncTriggers } from "@/lib/offline/sync";
+import { startSyncTriggers } from "@/lib/offline/sync-triggers";
 
 /**
  * Registers the service worker and starts the sync triggers (app start, foreground, online,

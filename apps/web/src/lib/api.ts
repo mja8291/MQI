@@ -70,7 +70,8 @@ export async function api<T>(action: string, payload: unknown = {}): Promise<T> 
   const r = await rawCall<T>(action, payload, session);
   if (r.ok) return r.data;
   const e: ApiError = r.error;
-  if (e.code === 'UPGRADE_REQUIRED') window.dispatchEvent(new Event(UPGRADE_EVENT));
+  // W112: also called from the background worker, which has no window.
+  if (e.code === 'UPGRADE_REQUIRED' && typeof window !== 'undefined') window.dispatchEvent(new Event(UPGRADE_EVENT));
   throw new ApiCallError(e.code, e.message, e.details);
 }
 

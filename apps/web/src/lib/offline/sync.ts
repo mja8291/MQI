@@ -2,6 +2,8 @@ import { PUSH_BATCH_MAX, TRANSIENT_ERRORS, UPLOAD_CHUNK_BYTES, base64Encode, byt
 import type { DirectStartResult, FileStatusResult, FilesMineResult, FilesNotOnPhoneResult, PullResult, PushResult, RescueStatus, UploadResult } from '@mqi/shared';
 import { ApiCallError, api, isAuthError } from '@/lib/api';
 import { notifyAuthRequired } from '@/lib/auth/events';
+// W112: loaded up front, not on demand: the background worker (sw.ts) can't load code on demand.
+import { reportError } from '@/lib/observability';
 import { db, deletePhotos, enforcePhotoBudget, forgetSentSurvey, getMeta, loadPhoto, reconnectDb, saveOwnSurveys, withReconnect } from './db';
 import type { OutboxSurvey, PhotoBlob, SyncFailureKind } from './db';
 
@@ -17,6 +19,18 @@ import type { OutboxSurvey, PhotoBlob, SyncFailureKind } from './db';
 export const SYNC_CHANGED_EVENT = 'mqi-sync-changed';
 
 /**
+ * W112: page-only objects, absent when this engine runs in the background worker (sw.ts): the
+ * browser's local settings store and the window. Reached through here so both places work.
+ */
+const pageScope = globalThis as unknown as {
+  localStorage?: { getItem(key: string): string | null; setItem(key: string, value: string): void };
+  window?: { dispatchEvent(event: Event): boolean };
+  document?: unknown;
+};
+const store = () => pageScope.localStorage;
+const inPage = () => typeof pageScope.document !== 'undefined';
+
+/**
  * v2 (W29): one survey per request ("packets, not combined") — a small request is far more likely
  * to get through a weak connection, and one survey's trouble never holds back another's. The
  * server still accepts up to PUSH_BATCH_MAX.
@@ -25,7 +39,7 @@ const SURVEYS_PER_CALL = Math.min(1, PUSH_BATCH_MAX);
 export const LAST_SYNC_KEY = 'mqi-last-sync';
 
 function notifyChanged() {
-  if (typeof window !== 'undefined') window.dispatchEvent(new Event(SYNC_CHANGED_EVENT));
+  if (inPage()) pageScope.window?.dispatchEvent(new Event(SYNC_CHANGED_EVENT));
 }
 
 let flushing = false;
@@ -290,7 +304,7 @@ const DIRECT_TIMEOUT_MS = 120_000;
 function directAllowed(): boolean {
   if (typeof location === 'undefined' || typeof fetch === 'undefined') return false;
   try {
-    return Date.now() > Number(localStorage.getItem(DIRECT_OFF_KEY) ?? 0);
+    return Date.now() > Number(store()?.getItem(DIRECT_OFF_KEY) ?? 0);
   } catch {
     return true;
   }
@@ -298,12 +312,12 @@ function directAllowed(): boolean {
 
 function directOff(reason: string): void {
   try {
-    localStorage.setItem(DIRECT_OFF_KEY, String(Date.now() + DIRECT_OFF_MS));
+    store()?.setItem(DIRECT_OFF_KEY, String(Date.now() + DIRECT_OFF_MS));
   } catch {
     // storage blocked: tried again next photo
   }
-  void import('@/lib/observability')
-    .then(({ reportError }) => reportError(new Error(`Direct photo upload off for an hour: ${reason}`), 'warn'))
+  void Promise.resolve()
+    .then(() => reportError(new Error(`Direct photo upload off for an hour: ${reason}`), 'warn'))
     .catch(() => undefined);
 }
 
@@ -380,8 +394,8 @@ async function uploadPhotos(force: boolean): Promise<boolean> {
     reported.add(entry.surveyId);
     const what = e instanceof ApiCallError ? `${e.code}: ${e.message}` : e instanceof Error ? `${e.name}: ${e.message}` : String(e);
     const ua = typeof navigator !== 'undefined' ? navigator.userAgent.replace(/\s+/g, ' ').slice(0, 160) : '';
-    void import('@/lib/observability')
-      .then(({ reportError }) => reportError(new Error(`Photo upload stuck — survey ${entry.surveyId.slice(0, 8)}, photo ${String(entry.attachmentId).slice(0, 8)}: ${what} · ${ua}`), 'warn'))
+    void Promise.resolve()
+      .then(() => reportError(new Error(`Photo upload stuck — survey ${entry.surveyId.slice(0, 8)}, photo ${String(entry.attachmentId).slice(0, 8)}: ${what} · ${ua}`), 'warn'))
       .catch(() => undefined);
   }
 
@@ -514,7 +528,7 @@ export async function reconcilePhotos(force = false): Promise<void> {
   if ((await db.outbox.filter((e) => e.kind === 'photo').count()) > 0) return;
   let last = 0;
   try {
-    last = Number(localStorage.getItem(RECONCILE_KEY) ?? 0);
+    last = Number(store()?.getItem(RECONCILE_KEY) ?? 0);
   } catch {
     // storage blocked: check every time
   }
@@ -538,7 +552,7 @@ export async function reconcilePhotos(force = false): Promise<void> {
   }
   if (gone.length) await reportNotOnPhone(gone);
   try {
-    localStorage.setItem(RECONCILE_KEY, String(Date.now()));
+    store()?.setItem(RECONCILE_KEY, String(Date.now()));
   } catch {
     // storage blocked
   }
@@ -600,7 +614,7 @@ export async function rescuePhotos(surveyIds: readonly string[]): Promise<void> 
 
 function setLastSync(iso: string) {
   try {
-    localStorage.setItem(LAST_SYNC_KEY, iso);
+    store()?.setItem(LAST_SYNC_KEY, iso);
   } catch {
     // storage blocked: the Queue just can't show the time
   }
@@ -653,7 +667,10 @@ export async function flushPendingSubmissions(force = false): Promise<{ succeede
   }
   await scheduleNextRetry();
   const after = await db.sent.count();
-  return { succeeded: after - before, remaining: await openCount() };
+  const remaining = await openCount();
+  // W112: something is still waiting: Chrome wakes the background worker when there is signal.
+  if (remaining > 0) requestBackgroundSend();
+  return { succeeded: after - before, remaining };
 }
 
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -664,7 +681,7 @@ let retryTimer: ReturnType<typeof setTimeout> | undefined;
  */
 async function scheduleNextRetry(): Promise<void> {
   clearTimeout(retryTimer);
-  if (typeof window === 'undefined' || navigator.onLine === false) return;
+  if (!inPage() || navigator.onLine === false) return;
   if (!(await getMeta<string>('session'))) return; // signed out: signing in sends them (FR-AUTH-9)
   // Surveys waiting for a sign-in have no backoff to wait out; they go when the user signs in.
   const waiting = (await db.surveys.where('status').anyOf('pending', 'uploading').toArray()).filter((s) => s.lastError?.kind !== 'auth');
@@ -682,28 +699,44 @@ let saveTimer: ReturnType<typeof setTimeout> | undefined;
 export function scheduleSync(delayMs = 2_000): void {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => void flushPendingSubmissions(), delayMs);
-  // Background Sync (Chromium): the service worker wakes the page when connectivity returns.
+  requestBackgroundSend();
+}
+
+type SyncRegistration = ServiceWorkerRegistration & {
+  sync?: { register(tag: string): Promise<void> };
+  periodicSync?: { register(tag: string, options: { minInterval: number }): Promise<void> };
+};
+
+/** W112: the Background Sync tag (sw.ts) and the Periodic Sync tag. */
+export const BACKGROUND_SYNC_TAG = 'outbox';
+export const PERIODIC_SYNC_TAG = 'mqi-periodic';
+
+/**
+ * W112: asks Chrome (Android, the Play Store app too) to wake MQI's background worker as soon as there
+ * is a connection, even with the App closed; the worker then sends the queue itself (sw.ts). Called
+ * whenever something is left to send. Does nothing where Background Sync doesn't exist (iPhone).
+ */
+export function requestBackgroundSend(): void {
+  if (!inPage()) return;
   void navigator.serviceWorker?.ready
-    .then((reg) => (reg as ServiceWorkerRegistration & { sync?: { register(tag: string): Promise<void> } }).sync?.register('outbox'))
+    .then((reg) => (reg as SyncRegistration).sync?.register(BACKGROUND_SYNC_TAG))
     .catch(() => {});
 }
 
-/** App start, return to foreground, the online event, the SW's Background Sync, and every 5 min while visible. */
-export function startSyncTriggers(): () => void {
-  const kick = () => void flushPendingSubmissions();
-  // Connectivity just came back: whatever was waiting on it goes now, whatever the backoff says.
-  const onOnline = () => void flushPendingSubmissions(true);
-  const onVisible = () => document.visibilityState === 'visible' && kick();
-  const onMessage = (e: MessageEvent) => (e.data as { type?: string } | null)?.type === 'SYNC_NOW' && onOnline();
-  window.addEventListener('online', onOnline);
-  document.addEventListener('visibilitychange', onVisible);
-  navigator.serviceWorker?.addEventListener('message', onMessage);
-  const interval = setInterval(() => document.visibilityState === 'visible' && kick(), 5 * 60_000);
-  kick();
-  return () => {
-    window.removeEventListener('online', onOnline);
-    document.removeEventListener('visibilitychange', onVisible);
-    navigator.serviceWorker?.removeEventListener('message', onMessage);
-    clearInterval(interval);
-  };
+/**
+ * W112: a regular check-in (Periodic Background Sync): an installed App is woken by Chrome about twice
+ * a day at most (Chrome decides, by how much the App is used) and sends whatever is waiting. Only where
+ * the browser grants it (installed App on Chrome/Android); silently nothing elsewhere.
+ */
+export async function registerPeriodicSend(): Promise<void> {
+  try {
+    const status = await navigator.permissions?.query({ name: 'periodic-background-sync' as PermissionName });
+    if (status && status.state !== 'granted') return;
+    const reg = (await navigator.serviceWorker?.ready) as SyncRegistration | undefined;
+    // The shortest gap asked for is 1 hour; Chrome itself never wakes a site App more often than about
+    // every 12 hours (longer for an App used less), so asking for less only means "as often as allowed".
+    await reg?.periodicSync?.register(PERIODIC_SYNC_TAG, { minInterval: 60 * 60 * 1000 });
+  } catch {
+    // not supported here
+  }
 }

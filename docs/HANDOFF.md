@@ -1,7 +1,7 @@
 # MQI v2 — Handoff for a new Claude session
 
-Written 2026-11-11 after **W66**; updated 2026-11-14 after **W72**, 2026-11-17 after **W76**, 2026-11-21 after **W84**, 2026-11-23 after **W90** and 2026-11-29 after **W110** (latest code commit `794f5cd`; W91–W110 are committed on `main`).
-Read this first, then `README.md`, then the newest rows of `docs/parity-notes.md` (one row per work item W1–W110; it is the project's change log and decision record). The R&M Budget site (W78, reworked W91–W103) has its own note: `docs/rm-budget.md` (written at W78; the W91–W103 changes are in `parity-notes.md` and in §3 below).
+Written 2026-11-11 after **W66**; updated 2026-11-14 after **W72**, 2026-11-17 after **W76**, 2026-11-21 after **W84**, 2026-11-23 after **W90**, 2026-11-29 after **W110** and again 2026-11-29 after **W112** (W111 commit `168bbf3`; W112 committed with this update; all on `main`).
+Read this first, then `README.md`, then the newest rows of `docs/parity-notes.md` (one row per work item W1–W112; it is the project's change log and decision record). The R&M Budget site (W78, reworked W91–W103) has its own note: `docs/rm-budget.md` (written at W78; the W91–W103 changes are in `parity-notes.md` and in §3 below).
 
 ---
 
@@ -18,8 +18,8 @@ Read this first, then `README.md`, then the newest rows of `docs/parity-notes.md
 
 | | Web | API (Apps Script deployment ID, same URL every deploy) | Current version |
 |---|---|---|---|
-| Production | https://tcfmqi.web.app | `AKfycbzTivMQLta6b4lNEjuiFFanlNN6f6A5RxYEhnN2rATS_Ey4ZivBgVfZ-c_3dzOUZYa3` | API @44 (rubric 2026-11-18) |
-| Staging | https://tcfmqi-staging.web.app | `AKfycbwsqkM66cHVFVslpJfrRCpUP9GxCoDfRtq2dI1IOh_LFtncjHkwIrerl4ieNwLnIYGHhg` | API @43 (rubric 2026-11-18) |
+| Production | https://tcfmqi.web.app | `AKfycbzTivMQLta6b4lNEjuiFFanlNN6f6A5RxYEhnN2rATS_Ey4ZivBgVfZ-c_3dzOUZYa3` | API @45 (rubric 2026-11-18) |
+| Staging | https://tcfmqi-staging.web.app | `AKfycbwsqkM66cHVFVslpJfrRCpUP9GxCoDfRtq2dI1IOh_LFtncjHkwIrerl4ieNwLnIYGHhg` | API @45 (rubric 2026-11-18) |
 | R&M Budget (W78) | https://tcfmqi-budget.web.app (staging https://tcfmqi-budget-staging.web.app) | same API as above | Cost Managers and Admins only (Reviewers see "under construction", W91); no service worker |
 | **Minor Defects Highlighted** (W107–W110) | https://tcfmqi.web.app/minor-defects | same API (`public.minorDefects`, `public.photo`) | **Open to anyone with the address, no sign-in** (the user chose a fully open page); for Operations staff |
 
@@ -113,12 +113,21 @@ docs/             parity-notes.md (decision log per W item), migration/cutover/p
   - **Light:** thumbnails are Drive's own previews at 480 px (`drive.thumbnail` → Drive API `thumbnailLink`, `=s480`, about 36 KB against 171 KB; kept 6 h under `pthumb:<id>`; falls back to the photo), loaded as they come into view, 4 at a time. The viewer loads the full photo, ← → through a campus's photos, Download "Campus - Place - Item (n).jpg", right-click → Save image.
 - **Photo upload load (W108).** Each upload used to take the server lock 3–4 times, so all phones' photos went through one at a time (about a dozen a minute; 136 "Photo upload stuck … TIMEOUT" ErrorLog lines). Now only the **claim** takes the lock; every later write is that photo's own Files row (rows are only appended), and a folder already made is found from the cache without the lock (`drive.cachedFolder`). The phone waits 90 s per chunk (`SLOW_ACTIONS` in `lib/api.ts`).
 - **Photos no longer on the phone (W108).** When a phone's queue is empty (at most every 6 h, `reconcilePhotos` in `offline/sync.ts`) it asks `files.mine` for its photos the server still expects: one it still has goes back in its queue; one it doesn't is reported with `files.notOnPhone` → Files state **`missing`** (also reported when found gone during upload). Manage users → Photos waiting shows them in red as "no longer on the phone and can't be sent (file from a draft report or mark lost)"; `files.status` answers `missing` and the phone treats it as settled. The panel has a **Surveyor** filter for a private screenshot (W106).
+- **Photo sync since W111–W112 (the user's "only pain point").** How a photo travels now:
+  1. Taken: shrunk on the phone to about **280 KB (max 320 KB)**, 1600 px (W111 A4; was 400/450 KB). Stored in `photoBytes`.
+  2. Answers first (`sync.push`, one survey per call), then photos, three at a time.
+  3. **Straight to Google Drive (W111 B6):** `files.directStart` claims the photo and opens a one-time Drive resumable-upload link **with the App's Origin** (only `https://tcfmqi(-staging).web.app` or localhost); the phone PUTs the bytes to Google; `files.directDone` checks the Drive file's size and records it exactly as `files.upload` would (Files row, attachments-tab row, done). Proven on staging: a browser PUT to a link opened with the App's Origin is accepted; without the Origin it is refused. Hosting CSP `connect-src` includes `https://www.googleapis.com` (firebase.json, both sites). Any trouble (an old page still on the old CSP, a proxy, a Drive error) falls back to `files.upload` and the direct route rests an hour (`mqi-direct-upload-off`, logged once to ErrorLog).
+  4. **With the App closed (W112, Chrome on Android incl. the Play app):** whenever work is left the page registers Background Sync tag `outbox`; Chrome wakes the service worker when there is a connection and **the worker runs the same sync engine itself** (sw.ts → `flushPendingSubmissions`) **only when no MQI window exists**; if any MQI window exists (on screen or in the background) it is told to send instead, so page and worker never work on the queue at once. Work still left and Chrome allows another try → the event fails so Chrome retries. **Periodic Background Sync** `mqi-periodic` (installed App): minInterval asked 1 h; Chrome wakes a site App at most about every 12 h. Not on iPhone.
+  5. Seen by the surveyor (W111 A1/A2): "N photos are still on this phone, not yet sent" on Home and Sync Pending (counts photos of surveys whose answers haven't gone too), in the Sign-out warning, and the number on the app icon where allowed (`navigator.setAppBadge`: iPhone home-screen app with notifications, computers; not Android). **Send photos now** screen: keeps the phone awake (Screen Wake Lock), sends until nothing is left, shows "N still to send" / "No connection" / "Sending is slow" / "All photos sent".
+  6. Followed up by QA/QC: Manage users → Photos waiting more than a day (W90/W106/W108), now with **Rescue photos** per survey (W111): `files.rescue` stores the request (Script Property `rescue:<ownerId>`), `sync.pull` returns it to that phone (`rescue`), the phone resends every expected photo it still has (also ones it thought were sent; sent at once if the survey itself left the phone) and reports the rest; its answer ("N sent again · M not on the phone") comes back with `files.rescueDone` (Script Property `rescueStatus:<surveyId>`) and shows in the panel. Answered at the next background wake too.
+  7. **Daily reminder email (W111 A3):** `dailyPhotoReminder` (Apps Script time trigger, 9–10 am Pakistan time) emails each surveyor whose photos have waited over a day (their surveys, the three steps) and `ADMIN_EMAIL` a summary (`apps/gas/src/core/reminders.ts`). **Not active until the owner runs `installDailyReminder` once in each Apps Script project** (see §3 next steps). Manifest scopes added: `script.send_mail`, `script.scriptapp`.
+  - **Still not possible:** sending from an **iPhone** with the App closed (no Background Sync in Safari). A phone notification ("tap to send") would need Firebase Cloud Messaging (about 2–3 days; offered, not ordered). A native Android app (Capacitor) is no longer needed after W112.
 
 ---
 
 ## 3. Status
 
-**Done and deployed (prod API @44, staging @43, both web apps; budget sites since W78, last W103):** W1–W110. Highlights from the latest sessions:
+**Done and deployed (prod API @45, staging @45, both web apps; budget sites since W78, last W103):** W1–W112 (W112: web only). Highlights from the latest sessions:
 
 | Item | What |
 |---|---|
@@ -168,6 +177,8 @@ docs/             parity-notes.md (decision log per W item), migration/cutover/p
 | W108 | **Photo uploads under load** (lock only for the claim; 90 s per chunk) and **photos no longer on the phone** (`files.mine`, `files.notOnPhone`, state `missing`, shown apart in the admin panel) |
 | W109 | Minor defects page redesigned: three columns, item filter, CSV, Drive-preview thumbnails loaded in view, photo viewer |
 | W110 | "Minor Defects Highlighted" title and subtitle, no cards; rain spouts unclear and roof unclean first, then minor Safety photos |
+| W111 | **Photo sync batch:** photos straight to Google Drive with fallback (B6), smaller photos (A4), photos-waiting count, icon number and Sign-out warning (A2), **Send photos now** keep-awake screen (A1), **Rescue photos** from the admin panel, **daily reminder email** (A3, needs the owner's one-time install) |
+| W112 | **Sending with the App closed** (Chrome on Android, the Play app too): Background Sync wakes the service worker, which sends the queue itself; Periodic Background Sync as a twice-a-day safety net |
 
 **In progress / waiting on the user**
 - **Training sessions** with surveyors started 2026-11-14. Expect feedback and quick fixes. Trainees should open the app once with signal before going on site (Home: "✓ Ready to work offline").
@@ -191,12 +202,13 @@ docs/             parity-notes.md (decision log per W item), migration/cutover/p
 - **Budget (W91–W103):** still nobody but admins has used it live; Excel book does not list the budget-cut trade-off campuses yet.
 
 **Exact next steps (in order)**
-1. Check **Manage users → Photos waiting more than a day** a day after W108: counts should fall, and photos phones no longer have should show as "no longer on the phone". Those need the QA/QC team (file from a draft PDF, or mark `lost` with the user's OK). Then the user's next request. Next work item: **W111**.
-2. Open user-side follow-ups (remind, don't do):
+1. **The user (account owner) activates the daily reminder email, once per project:** open the Apps Script project (staging, then production), choose the function **installDailyReminder**, Run, and accept the two new permissions (send email as the account; run on a schedule). Until then nothing is emailed; everything else works. The production server was deployed with the new scopes and answers normally (checked 2026-11-29).
+2. Check **Manage users → Photos waiting more than a day** a day after W111/W112: counts should fall (direct uploads, background sending), photos phones no longer have should show as "no longer on the phone", and **Rescue photos** answers should appear. Those not on the phone need QA/QC (file from a draft PDF, or mark `lost` with the user's OK). Then the user's next request. Next work item: **W113**.
+3. Open user-side follow-ups (remind, don't do):
    - The **16 "Survey with App" campuses not in the App list** (W68 workbook `MQI-campus-school-list-2026-11-11.xlsx`, in the folder above the repo): partly covered by W73 (e.g. GGPS Ali Garh); the rest can be added through the "App Campus List Additions" tab once the user gives the details.
    - Trash the 17 trial photos in Drive as the owner account. Claude had no permission; the links are in `Removed trial attachments`.
    - Test on real phones (`docs/pilot-checklist.md`).
-3. Optional, only if asked: embed a real font in the PDF (needs `@pdf-lib/fontkit` plus a TTF). Helvetica is used instead, and all symbols are vector shapes.
+4. Optional, only if asked: embed a real font in the PDF (needs `@pdf-lib/fontkit` plus a TTF). Helvetica is used instead, and all symbols are vector shapes.
 
 ---
 
@@ -234,6 +246,8 @@ docs/             parity-notes.md (decision log per W item), migration/cutover/p
 - **The Drive connector can't rename or move the App's photo folders** (its write access covers only files it created, even after a reconnect). Ask the user to do it in Drive, or to sign in in the built-in browser. Reading and searching work.
 - **Public pages and the PWA:** a page in `PUBLIC_PATHS` opens without sign-in; a phone or browser that had the page before gets a new build only after a reload (service worker). The Minor defects list is cached 10 min on the server (`public.minor.v*`): bump the key when its shape changes.
 - **Checking the live Minor defects page from the built-in browser:** when the pane is hidden the page isn't drawn, so in-view loading (thumbnails, rows) never starts. Check the server directly from the page with `fetch(<script.google URL>, {action:'public.photo', payload:{attachmentId, size:'thumb'}})` (the URL is in `performance.getEntriesByType('resource')`).
+- **Service worker code (W112):** sw.ts now imports the sync engine. A classic service worker can't use `import()` or `import.meta`: never load code on demand (`import('…')`) anywhere in the sync chain (`lib/offline/sync.ts`, `db.ts`, `api.ts`, `observability.ts`), or Vite adds a loader with `import.meta` and the worker won't start (the App then never becomes "Ready to work offline"). Page-only things (window, document, localStorage) are reached through `pageScope` in sync.ts; the page triggers live in `lib/offline/sync-triggers.ts`. Check a built worker quickly: run `dist/sw.js` in a Node `vm` sandbox with a fake `self` (it must evaluate and list the `sync`/`periodicsync` listeners). `tsconfig.sw.json` extends the main config with `exclude: []`.
+- **Direct upload needs the CSP:** a page loaded before W111 keeps the old `connect-src` (from its service-worker cache) until it updates; its direct uploads fail and fall back to `files.upload` for an hour. Harmless, by design.
 - **The server lock and photos (W108):** don't add lock-held work to `files.upload` after the claim; a photo's own row is written without the lock. The Files register is past 11,400 rows.
 - **The auto-mode permission check** refuses some commands: a `node -e` script containing `splice` (looked like a removal), and running a pdf.js render from Playwright. Use the Edit tool, or a script file.
 
@@ -270,7 +284,7 @@ docs/             parity-notes.md (decision log per W item), migration/cutover/p
 | Manage users | `apps/web/src/pages/admin/page.tsx`, server `apps/gas/src/core/auth.ts` (`createUser`, `deleteUser`) |
 | Campus details and last maintenance for reports (W81) | `packages/shared/src/campus-maintenance.ts`, `reportCampus` in `report/model.ts`, server `campusDetails` in `apps/gas/src/core/reads.ts`, phone `apps/web/src/lib/export/campus.ts` |
 | Export workbook: Tracker, Detail, Descriptive (W84) | `packages/shared/src/export/campus-summary.ts` (server-side `exportSummary` in `reads.ts`), `apps/web/src/lib/export/all-responses-workbook.ts` |
-| Photo upload and sync (W83–W90, W106, W108) | server `apps/gas/src/core/files.ts` (`upload`, `status`, `stalled`, `mine`, `notOnPhone`), `sync.ts`, `system.ts` (`Table.patch/keys/insertMany`), `adapters/gas.ts` (`cachedFolder`, `thumbnail`); phone `apps/web/src/lib/offline/sync.ts` (`savePhotoProgress`, `readPhotoPart`, `settledOnServer`, `reconcilePhotos`), `offline/db.ts` (`photoBytes`, `putPhoto`, `loadPhoto`, `deletePhotos`), `lib/api.ts` (`TIMEOUT`, `SLOW_ACTIONS`); admin panel `components/admin/StalledUploads.tsx` (surveyor filter) |
+| Photo upload and sync (W83–W90, W106, W108, W111, W112) | server `apps/gas/src/core/files.ts` (`upload`, `status`, `stalled`/`stalledSurveys`, `mine`, `notOnPhone`, `directStart`, `directDone`, `rescue`, `rescueDone`), `reminders.ts` (`sendPhotoReminders`), `main.ts` (`dailyPhotoReminder`, `installDailyReminder`), `sync.ts`, `system.ts` (`Table.patch/keys/insertMany`), `adapters/gas.ts` (`cachedFolder`, `thumbnail`); phone `apps/web/src/lib/offline/sync.ts` (`uploadDirect`, `savePhotoProgress`, `readPhotoPart`, `settledOnServer`, `reconcilePhotos`, `rescuePhotos`, `requestBackgroundSend`, `registerPeriodicSend`), `offline/sync-triggers.ts`, `offline/photos-waiting.ts`, `src/sw.ts` (background sending), `components/home/{SendPhotosNow,PhotosWaitingBanner}.tsx`, `lib/image/targets.ts` (photo size), `offline/db.ts` (`photoBytes`, `putPhoto`, `loadPhoto`, `deletePhotos`), `lib/api.ts` (`TIMEOUT`, `SLOW_ACTIONS`); admin panel `components/admin/StalledUploads.tsx` (surveyor filter) |
 | Minor Defects Highlighted page (W107–W110) | `apps/web/src/pages/minor-defects/{page,CampusRow,Viewer,photos}`, shared `packages/shared/src/minor-defects.ts`, server `minorDefectsPublic` / `publicPhoto` in `apps/gas/src/core/reads.ts`; tests `packages/shared/src/w107.test.ts`, `apps/web/e2e/w107.spec.ts` |
 | Structural type options (W104) | `packages/shared/src/rubric/content.ts`, `survey.ts`, `apps/web/src/pages/survey/review/page.tsx`; test `packages/shared/src/w104.test.ts` |
 | R&M Budget site (W78) | `apps/budget/`, engine `packages/shared/src/budget/`, server `apps/gas/src/core/budget.ts`; notes `docs/rm-budget.md` |
@@ -372,7 +386,7 @@ npm run deploy:prod -w @mqi/budget
 Budget dev: `npm run dev:api` plus `npm run dev -w @mqi/budget` (port 5174); dev login `costs@tcf.test` (Cost Manager). Budget e2e: `npm run e2e -w @mqi/budget`.
 
 **Conventions**
-- Each change is a numbered work item (next: **W111**). Add a row to `docs/parity-notes.md`, add tests (`packages/shared/src/wNN.test.ts`, `server.test.ts` cases, `apps/web/e2e/wNN.spec.ts` as fits), and write the commit message as one plain sentence ending with `(WNN)`.
+- Each change is a numbered work item (next: **W113**). Add a row to `docs/parity-notes.md`, add tests (`packages/shared/src/wNN.test.ts`, `server.test.ts` cases, `apps/web/e2e/wNN.spec.ts` as fits), and write the commit message as one plain sentence ending with `(WNN)`.
 - Commit messages end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - Work on `main` (the user's setup; there are no PRs).
 
