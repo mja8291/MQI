@@ -1,5 +1,5 @@
 import { PUSH_BATCH_MAX, TRANSIENT_ERRORS, UPLOAD_CHUNK_BYTES, base64Encode, bytesToHex, sha256 } from '@mqi/shared';
-import type { FileStatusResult, FilesMineResult, FilesNotOnPhoneResult, PullResult, PushResult, UploadResult } from '@mqi/shared';
+import type { DirectStartResult, FileStatusResult, FilesMineResult, FilesNotOnPhoneResult, PullResult, PushResult, RescueStatus, UploadResult } from '@mqi/shared';
 import { ApiCallError, api, isAuthError } from '@/lib/api';
 import { notifyAuthRequired } from '@/lib/auth/events';
 import { db, deletePhotos, enforcePhotoBudget, forgetSentSurvey, getMeta, loadPhoto, reconnectDb, saveOwnSurveys, withReconnect } from './db';
@@ -247,6 +247,11 @@ async function uploadPhoto(attachmentId: string): Promise<UploadResult | 'missin
   if (!p) return 'missing';
   if (p.uploaded || p.evicted) return { received: [], done: true, url: p.url ?? '' };
   const count = Math.max(1, Math.ceil(p.size / UPLOAD_CHUNK_BYTES));
+  // W111 (B6): straight to Google Drive when it can; any trouble falls back to files.upload below.
+  if (count === 1 && !p.uploadedChunks.length) {
+    const direct = await uploadDirect(attachmentId, p.size, p.mimeType);
+    if (direct) return direct;
+  }
   let last: UploadResult | null = null;
   let conflicts = 0;
   for (let i = 0; i < count; i++) {
@@ -275,6 +280,73 @@ async function uploadPhoto(attachmentId: string): Promise<UploadResult | 'missin
   }
   if (!last) throw new Error('No chunk of the photo was sent'); // unreachable: the last chunk always goes
   return last;
+}
+
+const DIRECT_OFF_KEY = 'mqi-direct-upload-off';
+/** W111: after the direct route fails while online, the old route is used for this long. */
+const DIRECT_OFF_MS = 60 * 60 * 1000;
+const DIRECT_TIMEOUT_MS = 120_000;
+
+function directAllowed(): boolean {
+  if (typeof location === 'undefined' || typeof fetch === 'undefined') return false;
+  try {
+    return Date.now() > Number(localStorage.getItem(DIRECT_OFF_KEY) ?? 0);
+  } catch {
+    return true;
+  }
+}
+
+function directOff(reason: string): void {
+  try {
+    localStorage.setItem(DIRECT_OFF_KEY, String(Date.now() + DIRECT_OFF_MS));
+  } catch {
+    // storage blocked: tried again next photo
+  }
+  void import('@/lib/observability')
+    .then(({ reportError }) => reportError(new Error(`Direct photo upload off for an hour: ${reason}`), 'warn'))
+    .catch(() => undefined);
+}
+
+/**
+ * W111 (B6): sends a photo straight to Google Drive. The server opens a one-time upload link
+ * (files.directStart), the bytes go to Google with one PUT, and the file id Google returns is
+ * recorded (files.directDone). No Apps Script time is spent on the bytes, so it is much faster.
+ * null = use the old route (files.upload): the link couldn't be used from here (an old page's
+ * security rules, a proxy …), in which case the direct route rests for an hour.
+ */
+async function uploadDirect(attachmentId: string, size: number, mime: string): Promise<UploadResult | null> {
+  if (!directAllowed()) return null;
+  const start = await api<DirectStartResult>('files.directStart', { attachmentId, totalSize: size, origin: location.origin });
+  if (start.done) return { received: [0], done: true, url: start.url };
+  const bytes = await readPhotoPart(attachmentId, 0, size);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), DIRECT_TIMEOUT_MS);
+  let res: Response;
+  try {
+    res = await fetch(start.uploadUrl, { method: 'PUT', headers: { 'Content-Type': mime || 'image/jpeg' }, body: new Blob([bytes.slice().buffer], { type: mime || 'image/jpeg' }), signal: controller.signal });
+  } catch (e) {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new ApiCallError('NETWORK', 'No connection');
+    if (controller.signal.aborted) throw new ApiCallError('TIMEOUT', 'The photo took too long to send; it will be tried again.');
+    directOff(e instanceof Error ? `${e.name}: ${e.message}` : String(e));
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!res.ok) {
+    directOff(`Drive answered ${res.status}`);
+    return null;
+  }
+  const fileId = await res
+    .json()
+    .then((j: { id?: string }) => j.id)
+    .catch(() => undefined);
+  if (!fileId) {
+    directOff('Drive gave no file id');
+    return null;
+  }
+  const done = await api<UploadResult>('files.directDone', { attachmentId, fileId });
+  await savePhotoProgress(attachmentId, { uploadedChunks: [0] });
+  return done;
 }
 
 /** v2 (W33): photos go up three at a time (each photo's chunks stay in order). */
@@ -473,6 +545,59 @@ export async function reconcilePhotos(force = false): Promise<void> {
   if (requeued) notifyChanged();
 }
 
+/**
+ * W111: an admin asked this phone to rescue some surveys' photos (Manage users → Rescue photos). For
+ * each: every photo the server still expects that this phone has is sent again (queued, or sent now
+ * if the survey itself is no longer on the phone); the ones it no longer has are reported; and the
+ * answer (sent again / not on the phone) goes back to the admin panel.
+ */
+export async function rescuePhotos(surveyIds: readonly string[]): Promise<void> {
+  if (!surveyIds.length) return;
+  const { pendingBySurvey = {} } = await api<FilesMineResult>('files.mine');
+  const now = new Date().toISOString();
+  for (const surveyId of surveyIds) {
+    const ids = pendingBySurvey[surveyId] ?? [];
+    const gone: string[] = [];
+    let resent = 0;
+    for (const id of ids) {
+      if ((await db.outbox.filter((e) => e.kind === 'photo' && e.attachmentId === id).count()) > 0) {
+        resent++;
+        continue;
+      }
+      const row = await db.photos.get(id);
+      const bytes = row && !row.evicted ? await loadPhoto(id).catch(() => null) : null;
+      if (!row || !bytes) {
+        gone.push(id);
+        continue;
+      }
+      await db.photos.update(id, { uploaded: false, uploadedChunks: [] });
+      if (await db.surveys.get(row.surveyId)) {
+        await db.transaction('rw', db.outbox, db.surveys, async () => {
+          await db.outbox.add({ kind: 'photo', surveyId: row.surveyId, attachmentId: id, createdAt: now });
+          await db.surveys.update(row.surveyId, { status: 'uploading', syncedAt: undefined, attempts: 0, nextAttemptAt: 0 });
+        });
+        resent++;
+      } else {
+        // The survey left this phone but the photo didn't: send it now.
+        try {
+          const r = await uploadPhoto(id);
+          if (r !== 'missing' && r.done) resent++;
+          else gone.push(id);
+        } catch {
+          // Not sent this time; the next rescue or check tries again.
+        }
+      }
+    }
+    if (gone.length) await reportNotOnPhone(gone);
+    try {
+      await api<RescueStatus>('files.rescueDone', { surveyId, resent, missing: gone.length });
+    } catch {
+      // Asked again on the next sync.
+    }
+  }
+  notifyChanged();
+}
+
 function setLastSync(iso: string) {
   try {
     localStorage.setItem(LAST_SYNC_KEY, iso);
@@ -484,13 +609,20 @@ function setLastSync(iso: string) {
 async function run(force: boolean): Promise<void> {
   if (!(await getMeta<string>('session'))) return;
   if ((await pushSurveysOnce(force)) && (await uploadPhotos(force))) {
+    let rescue: string[] = [];
     try {
-      await saveOwnSurveys((await api<PullResult>('sync.pull')).surveys);
+      const pulled = await api<PullResult>('sync.pull');
+      await saveOwnSurveys(pulled.surveys);
+      rescue = pulled.rescue ?? [];
     } catch {
       // The list of past surveys is a convenience; it refreshes next time.
     }
     try {
-      await reconcilePhotos();
+      // W111: an admin's rescue request is answered first, and the rescued photos go up at once.
+      if (rescue.length) {
+        await rescuePhotos(rescue);
+        await uploadPhotos(true);
+      } else await reconcilePhotos();
     } catch {
       // W108: a check, not the sync; it runs again next time.
     }

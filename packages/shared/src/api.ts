@@ -117,6 +117,8 @@ export interface OwnSurveySummary {
 
 export interface PullResult {
   surveys: OwnSurveySummary[];
+  /** W111: surveys whose photos an admin asked this phone to rescue (resend all, report the missing). */
+  rescue?: string[];
 }
 
 // ---- files ----
@@ -157,11 +159,22 @@ export type FileState = 'done' | 'lost' | 'missing' | 'pending' | 'unknown';
  */
 export interface FilesMineResult {
   pending: string[];
+  /** W111: the same photos by survey (for a rescue). */
+  pendingBySurvey?: Record<string, string[]>;
 }
 export const filesNotOnPhonePayload = z.object({ attachmentIds: z.array(z.string().max(64)).min(1).max(200) });
 export interface FilesNotOnPhoneResult {
   marked: number;
 }
+
+/**
+ * W111 (B6): direct upload. files.directStart opens a one-time Google Drive upload link for a photo
+ * (for the App's own web address); the phone PUTs the bytes there and sends the file id Drive returns
+ * to files.directDone, which records the photo. Any trouble falls back to files.upload.
+ */
+export const directStartPayload = z.object({ attachmentId: z.string().max(64), totalSize: z.number().int().min(1).max(15 * 1024 * 1024), origin: z.string().max(100) });
+export type DirectStartResult = { done: true; url: string } | { done: false; uploadUrl: string };
+export const directDonePayload = z.object({ attachmentId: z.string().max(64), fileId: z.string().min(1).max(100) });
 
 /**
  * W90: admin view of surveys whose photos have waited more than a day after the answers arrived,
@@ -180,7 +193,19 @@ export interface StalledUpload {
   lastReceived: string;
   /** W108: photos the surveyor's phone reported it no longer has (not counted in waiting). */
   notOnPhone?: number;
+  /** W111: an admin asked the phone to rescue this survey's photos; the phone's answer once it has one. */
+  rescue?: RescueStatus;
 }
+export interface RescueStatus {
+  askedAt: string;
+  answeredAt?: string;
+  /** Photos the phone still had and sent again. */
+  resent?: number;
+  /** Photos the phone no longer has. */
+  missing?: number;
+}
+export const rescuePayload = z.object({ surveyId: z.string().min(1).max(80) });
+export const rescueDonePayload = z.object({ surveyId: z.string().min(1).max(80), resent: z.number().int().min(0).max(10000), missing: z.number().int().min(0).max(10000) });
 export interface StalledUploadsResult {
   surveys: StalledUpload[];
 }
@@ -460,6 +485,11 @@ export const ACTIONS = [
   // W108: the caller's photos the server still expects; photos the phone no longer has.
   'files.mine',
   'files.notOnPhone',
+  // W111: photos sent straight to Google Drive; admins ask a phone to rescue a survey's photos.
+  'files.directStart',
+  'files.directDone',
+  'files.rescue',
+  'files.rescueDone',
   'dashboard.get',
   'schools.list',
   'schools.siblingExternal',

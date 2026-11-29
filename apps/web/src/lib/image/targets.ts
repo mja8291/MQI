@@ -4,8 +4,9 @@
  * the eye sees), then the long edge, so even an unusually detailed photo ends up under the cap.
  * Typical camera photos land around 100–400 KB; a plain, low-detail shot can be much smaller.
  */
-export const TARGET_BYTES = 400 * 1024;
-export const MAX_BYTES = 450 * 1024;
+// W111 (A4): 280 KB aim, 320 KB cap (was 400 / 450): about a third less to send, little visible loss.
+export const TARGET_BYTES = 280 * 1024;
+export const MAX_BYTES = 320 * 1024;
 export const QUALITY_STEPS = [0.82, 0.74, 0.66, 0.58, 0.5];
 export const LONG_EDGE_STEPS = [1600, 1280, 1024, 800];
 

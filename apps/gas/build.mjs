@@ -42,6 +42,8 @@ function setup() { return __mqi.setup(); }
 function benchmarkPasswordHash() { return __mqi.benchmarkPasswordHash(); }
 function doPost(e) { return __mqi.doPost(e); }
 function doGet(e) { return __mqi.doGet(e); }
+function dailyPhotoReminder() { return __mqi.dailyPhotoReminder(); }
+function installDailyReminder() { return __mqi.installDailyReminder(); }
 `;
 writeFileSync('dist/Code.js', readFileSync('dist/Code.js', 'utf8') + shim);
 copyFileSync('appsscript.json', 'dist/appsscript.json');

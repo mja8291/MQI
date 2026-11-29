@@ -1,5 +1,5 @@
-import { ATTACHMENTS_HEADER, ATTACHMENTS_TAB, UPLOAD_CHUNK_BYTES, base64Decode, base64Encode, bytesToHex, can, fileGetPayload, fileStatusPayload, filesNotOnPhonePayload, photoLocation, photoRow, uploadPayload } from '@mqi/shared';
-import type { FilesMineResult, FilesNotOnPhoneResult, AttachmentMeta, FileGetResult, FileState, FileStatusResult, StalledUpload, StalledUploadsResult, UploadResult } from '@mqi/shared';
+import { ATTACHMENTS_HEADER, ATTACHMENTS_TAB, UPLOAD_CHUNK_BYTES, base64Decode, base64Encode, bytesToHex, can, fileGetPayload, fileStatusPayload, filesNotOnPhonePayload, directStartPayload, directDonePayload, rescuePayload, rescueDonePayload, photoLocation, photoRow, uploadPayload } from '@mqi/shared';
+import type { RescueStatus, DirectStartResult, FilesMineResult, FilesNotOnPhoneResult, AttachmentMeta, FileGetResult, FileState, FileStatusResult, StalledUpload, StalledUploadsResult, UploadResult } from '@mqi/shared';
 import type { Ctx } from './context';
 import { fail } from './errors';
 import { withLock } from './lock';
@@ -184,13 +184,12 @@ const stillExpected = (state: string | undefined) => state !== 'done' && state !
 /** W108: files.mine — the caller's photos the server still expects (read only, no lock). */
 export function mine(ctx: Ctx): FilesMineResult {
   const me = ctx.requireUser();
-  return {
-    pending: Table.of(ctx.env, 'FILES', 'attachmentId')
-      .all()
-      .filter((f) => f.ownerId === me.id && stillExpected(f.state))
-      .map((f) => f.attachmentId ?? '')
-      .filter(Boolean),
-  };
+  const rows = Table.of(ctx.env, 'FILES', 'attachmentId')
+    .all()
+    .filter((f) => f.ownerId === me.id && stillExpected(f.state) && f.attachmentId);
+  const pendingBySurvey: Record<string, string[]> = {};
+  for (const r of rows) (pendingBySurvey[r.surveyId ?? ''] ??= []).push(r.attachmentId!);
+  return { pending: rows.map((r) => r.attachmentId!), pendingBySurvey };
 }
 
 /**
@@ -205,7 +204,9 @@ export function notOnPhone(ctx: Ctx, raw: unknown): FilesNotOnPhoneResult {
   let marked = 0;
   for (const id of p.attachmentIds) {
     const f = files.lookup(id);
-    if (!f || f.ownerId !== me.id || !stillExpected(f.state) || (f.state ?? '').startsWith('claim:')) continue;
+    // W111: a claim older than CLAIM_MS is a cut-off attempt, not an upload in progress.
+    const claimAt = (f?.state ?? '').startsWith('claim:') ? Number(f!.state!.split('@')[1]) : 0;
+    if (!f || f.ownerId !== me.id || !stillExpected(f.state) || (claimAt && ctx.nowMs - claimAt < CLAIM_MS)) continue;
     files.patch(id, { state: 'missing', updatedAt: ctx.nowIso });
     marked++;
   }
@@ -225,6 +226,17 @@ export function stalled(ctx: Ctx): StalledUploadsResult {
   const key = 'files.stalled';
   const cached = ctx.env.cache.get(key);
   if (cached) return JSON.parse(cached) as StalledUploadsResult;
+  const result = stalledSurveys(ctx);
+  try {
+    ctx.env.cache.put(key, JSON.stringify(result), 600);
+  } catch {
+    // Too big to keep: worked out again next time.
+  }
+  return result;
+}
+
+/** W90/W111: the stalled list itself (no sign-in check, no cache): the admin panel and the daily reminder. */
+export function stalledSurveys(ctx: Ctx): StalledUploadsResult & { owners: Record<string, string> } {
   const bySurvey = new Map<string, { owner: string; waiting: number; notOnPhone: number; total: number; since: string; lastReceived: string }>();
   for (const r of Table.of(ctx.env, 'FILES', 'attachmentId').all()) {
     const id = r.surveyId ?? '';
@@ -244,16 +256,12 @@ export function stalled(ctx: Ctx): StalledUploadsResult {
   const surveys = Table.of(ctx.env, 'SURVEYS', 'surveyId');
   const out: StalledUpload[] = late.map(([surveyId, s]) => {
     const u = users.get(s.owner);
-    return { surveyId, campusName: surveys.lookup(surveyId)?.campusName ?? '', surveyor: u?.name || u?.email || s.owner, waiting: s.waiting, total: s.total, since: s.since, lastReceived: s.lastReceived, ...(s.notOnPhone ? { notOnPhone: s.notOnPhone } : {}) };
+    return { surveyId, campusName: surveys.lookup(surveyId)?.campusName ?? '', surveyor: u?.name || u?.email || s.owner, waiting: s.waiting, total: s.total, since: s.since, lastReceived: s.lastReceived, ...(s.notOnPhone ? { notOnPhone: s.notOnPhone } : {}), ...((r) => (r ? { rescue: r } : {}))(rescueStatus(ctx, surveyId)) };
   });
   out.sort((x, y) => x.since.localeCompare(y.since));
-  const result = { surveys: out };
-  try {
-    ctx.env.cache.put(key, JSON.stringify(result), 600);
-  } catch {
-    // Too big to keep: worked out again next time.
-  }
-  return result;
+  const owners: Record<string, string> = {};
+  for (const [surveyId, st] of late) owners[surveyId] = st.owner;
+  return { surveys: out, owners };
 }
 
 /** File signatures of the photo types the app saves (JPEG, PNG, WebP). */
@@ -262,4 +270,139 @@ function looksLike(b: Uint8Array, mime: string): boolean {
   if (mime === "image/png") return b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47;
   if (mime === "image/webp") return String.fromCharCode(...b.slice(0, 4)) === "RIFF" && String.fromCharCode(...b.slice(8, 12)) === "WEBP";
   return false;
+}
+
+/** W111: the App's own web addresses, the only ones a direct-upload link is opened for. */
+const DIRECT_ORIGIN = /^(https:\/\/tcfmqi(-staging)?\.web\.app|http:\/\/localhost:\d{2,5}|http:\/\/127\.0\.0\.1:\d{2,5})$/;
+
+/** W111: where a photo goes in Drive (folders and file name), as files.upload does it. */
+function whereOf(ctx: Ctx, f: Row) {
+  const survey = Table.of(ctx.env, 'SURVEYS', 'surveyId').lookup(f.surveyId ?? '');
+  return photoLocation({
+    region: survey?.region ?? '',
+    campusName: survey?.campusName ?? '',
+    surveyId: f.surveyId ?? '',
+    date: survey?.submittedAt ?? ctx.nowIso,
+    itemName: f.itemName ?? '',
+    mimeType: f.mimeType ?? 'image/jpeg',
+    location: f.floorLevel ? { floorLevel: f.floorLevel, type: f.locationType ?? '', name: f.locationLabel ?? '' } : undefined,
+  });
+}
+
+/**
+ * W111 (B6): files.directStart — opens a one-time Drive upload link for one photo, so the phone sends
+ * the bytes straight to Google Drive instead of through this script (faster, and no Apps Script time
+ * or quota for the bytes). The link is opened for the App's own web address (a browser may only send
+ * to it from there). The photo is claimed for 90 s, as files.upload claims a chunk.
+ */
+export function directStart(ctx: Ctx, raw: unknown): DirectStartResult {
+  const p = directStartPayload.parse(raw);
+  const me = ctx.requireUser();
+  if (!DIRECT_ORIGIN.test(p.origin)) fail('VALIDATION', 'Direct upload is not available from this address.');
+  const f = withLock(ctx, () => {
+    const files = Table.of(ctx.env, 'FILES', 'attachmentId');
+    const row = files.lookup(p.attachmentId);
+    if (!row) return fail('NOT_FOUND', 'The survey for this photo has not reached the server yet.');
+    if (row.ownerId !== me.id && me.role !== 'ADMIN') fail('FORBIDDEN', 'This photo belongs to another user.');
+    if (Number(row.size) !== p.totalSize) fail('VALIDATION', 'Photo size does not match its record.');
+    if (row.state === 'done' || row.state === 'uploaded') return row;
+    const [, claimAt] = (row.state ?? '').startsWith('claim:') ? row.state!.slice(6).split('@') : [];
+    if (claimAt && ctx.nowMs - Number(claimAt) < CLAIM_MS) fail('LOCK_TIMEOUT', 'This photo is already uploading.');
+    return files.patch(p.attachmentId, { state: `claim:d@${ctx.nowMs}`, updatedAt: ctx.nowIso });
+  });
+  if (f.state === 'uploaded') writeAttachmentRow(ctx, f, true);
+  if (f.state === 'done' || f.state === 'uploaded') return { done: true, url: f.url ?? '' };
+  try {
+    const where = whereOf(ctx, f);
+    const folderId = ctx.env.drive.cachedFolder(where.folders) ?? withLock(ctx, () => ctx.env.drive.ensureFolder(where.folders));
+    const uploadUrl = ctx.env.drive.startResumable(folderId, where.fileName, f.mimeType ?? 'image/jpeg', p.totalSize, p.origin);
+    return { done: false, uploadUrl };
+  } catch (e) {
+    rowOnly(ctx).patch(p.attachmentId, { state: 'pending', updatedAt: ctx.nowIso });
+    throw e;
+  }
+}
+
+/**
+ * W111 (B6): files.directDone — the phone sent the photo straight to Drive and got its file id back.
+ * The file must be there at the size on record; then the photo is recorded exactly as files.upload
+ * records it (Files row, attachments-tab row, done). Asking again answers "done" from the ledger.
+ */
+export function directDone(ctx: Ctx, raw: unknown): UploadResult {
+  const p = directDonePayload.parse(raw);
+  const me = ctx.requireUser();
+  const files = Table.of(ctx.env, 'FILES', 'attachmentId');
+  const f = files.lookup(p.attachmentId);
+  if (!f) return fail('NOT_FOUND', 'Photo not found.');
+  if (f.ownerId !== me.id && me.role !== 'ADMIN') fail('FORBIDDEN', 'This photo belongs to another user.');
+  if (f.state === 'done') return { received: [0], done: true, url: f.url ?? '' };
+  if (f.state !== 'uploaded') {
+    const size = ctx.env.drive.fileSize(p.fileId);
+    if (size === null || size !== Number(f.size)) {
+      files.patch(p.attachmentId, { state: 'pending', updatedAt: ctx.nowIso });
+      fail('INTERNAL', `The photo did not arrive whole in Drive (${size ?? 'no file'} of ${f.size} bytes); it will be sent again.`);
+    }
+  }
+  const updated =
+    f.state === 'uploaded'
+      ? f
+      : files.patch(p.attachmentId, { received: '0', session: '', state: 'uploaded', driveFileId: p.fileId, url: ctx.env.drive.viewUrl(p.fileId), updatedAt: ctx.nowIso });
+  writeAttachmentRow(ctx, updated, f.state === 'uploaded');
+  return { received: [0], done: true, url: updated.url ?? '' };
+}
+
+/** W111: Script Properties for photo rescue: per surveyor the surveys asked for, per survey the status. */
+const RESCUE_ASK = (ownerId: string) => `rescue:${ownerId}`;
+const RESCUE_STATUS = (surveyId: string) => `rescueStatus:${surveyId}`;
+
+function readJson<T>(ctx: Ctx, key: string, fallback: T): T {
+  try {
+    const v = ctx.env.props.get(key);
+    return v ? (JSON.parse(v) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/** W111: the surveys an admin asked this surveyor's phone to rescue (read by sync.pull). */
+export function rescueAsked(ctx: Ctx, ownerId: string): string[] {
+  return Object.keys(readJson<Record<string, string>>(ctx, RESCUE_ASK(ownerId), {}));
+}
+
+/** W111: the rescue status of a survey, for the admin panel. */
+export function rescueStatus(ctx: Ctx, surveyId: string): RescueStatus | undefined {
+  return readJson<RescueStatus | undefined>(ctx, RESCUE_STATUS(surveyId), undefined);
+}
+
+/**
+ * W111: files.rescue (admins) — asks the survey's surveyor's phone to rescue its photos. The next
+ * time that phone syncs it sends again every photo of the survey it still has (also ones it thinks
+ * were sent) and reports the ones it no longer has (files.rescueDone).
+ */
+export function rescue(ctx: Ctx, raw: unknown): RescueStatus {
+  const { surveyId } = rescuePayload.parse(raw);
+  ctx.requireUser();
+  const survey = Table.of(ctx.env, 'SURVEYS', 'surveyId').lookup(surveyId);
+  if (!survey?.ownerId) return fail('NOT_FOUND', 'Survey not found.');
+  const asked = readJson<Record<string, string>>(ctx, RESCUE_ASK(survey.ownerId), {});
+  asked[surveyId] = ctx.nowIso;
+  ctx.env.props.set(RESCUE_ASK(survey.ownerId), JSON.stringify(asked));
+  const status: RescueStatus = { askedAt: ctx.nowIso };
+  ctx.env.props.set(RESCUE_STATUS(surveyId), JSON.stringify(status));
+  ctx.env.cache.remove('files.stalled');
+  return status;
+}
+
+/** W111: files.rescueDone — the phone's answer: how many photos it sent again and how many it no longer has. */
+export function rescueDone(ctx: Ctx, raw: unknown): RescueStatus {
+  const p = rescueDonePayload.parse(raw);
+  const me = ctx.requireUser();
+  const asked = readJson<Record<string, string>>(ctx, RESCUE_ASK(me.id), {});
+  const askedAt = asked[p.surveyId] ?? rescueStatus(ctx, p.surveyId)?.askedAt ?? ctx.nowIso;
+  delete asked[p.surveyId];
+  ctx.env.props.set(RESCUE_ASK(me.id), JSON.stringify(asked));
+  const status: RescueStatus = { askedAt, answeredAt: ctx.nowIso, resent: p.resent, missing: p.missing };
+  ctx.env.props.set(RESCUE_STATUS(p.surveyId), JSON.stringify(status));
+  ctx.env.cache.remove('files.stalled');
+  return status;
 }

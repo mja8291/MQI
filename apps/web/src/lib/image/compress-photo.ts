@@ -91,7 +91,7 @@ async function assertReadable(file: Blob): Promise<void> {
 /**
  * v2 (W32): every picked or taken photo goes through one path —
  *   refuse empty / non-image files → convert HEIC → compress (Web Worker; main-thread fallback)
- *   → keep within 400–450 KB (targets.ts) → decode the result once more before it is saved.
+ *   → keep within 280–320 KB (targets.ts, W111) → decode the result once more before it is saved.
  * The result is always JPEG, PNG or WebP and always readable, so uploads cannot fail on content.
  */
 export async function compressPhoto(picked: File): Promise<File> {

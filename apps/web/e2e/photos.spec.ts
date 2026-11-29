@@ -4,7 +4,7 @@ import { installAndSignIn, scoreEverything, startSurvey } from './helpers';
 
 /**
  * Photo assurance (W32): every kind of file a phone can hand over is either saved as a readable
- * JPEG/PNG/WebP within 450 KB — upright, at a sensible size — or refused with a clear message.
+ * JPEG/PNG/WebP within 320 KB — upright, at a sensible size — or refused with a clear message.
  * Runs on the production build, through the real photo button, with no signal.
  */
 
@@ -157,7 +157,7 @@ async function attach(page: Page, kind: Kind): Promise<Outcome> {
   }, kind);
 }
 
-test('photo formats: every file is saved as a readable photo within 450 KB, or refused clearly', async ({ context, page }) => {
+test('photo formats: every file is saved as a readable photo within 320 KB, or refused clearly', async ({ context, page }) => {
   test.setTimeout(300_000);
   await installAndSignIn(page);
   await context.setOffline(true); // compression and saving never need the network
@@ -176,7 +176,7 @@ test('photo formats: every file is saved as a readable photo within 450 KB, or r
     expect(r.error, `${k} should be saved`).toBeNull();
     expect(['image/jpeg', 'image/png', 'image/webp']).toContain(r.saved!.type);
     expect(r.saved!.size).toBeGreaterThan(0);
-    expect(r.saved!.size).toBeLessThanOrEqual(450 * 1024);
+    expect(r.saved!.size).toBeLessThanOrEqual(320 * 1024);
     expect(Math.max(r.saved!.width, r.saved!.height)).toBeLessThanOrEqual(1600);
     expect(r.ms, `${k} took too long`).toBeLessThan(15_000);
   };

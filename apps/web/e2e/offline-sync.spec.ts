@@ -129,9 +129,19 @@ test('offline survey with photos survives reload and kill, then syncs exactly on
   await expect(reopened.getByText('Not uploaded yet — weak or no connection')).toBeVisible();
   await expect(reopened.getByText(/Waiting to sync \(1\)/)).toBeVisible();
   expect((await devState()).responses.length).toBe(before.responses.length); // nothing reached the server
+  // W111 (A2): the photos still on the phone are counted, with the way to send them.
+  await expect(reopened.getByTestId('photos-waiting')).toContainText('2 photos are still on this phone');
+  // W111 (A1): "Send photos now" says there is no connection, then sends everything once there is.
+  await reopened.getByRole('button', { name: 'Send photos now' }).click();
+  const sendScreen = reopened.getByRole('dialog', { name: 'Send photos now' });
+  await expect(sendScreen.getByTestId('photos-left')).toHaveText('2');
+  await expect(sendScreen.getByText(/No connection/)).toBeVisible();
 
   // --- back online: it syncs by itself (online event) ---
   await context.setOffline(false);
+  await expect(sendScreen.getByText('All photos sent')).toBeVisible({ timeout: 60_000 });
+  await sendScreen.getByRole('button', { name: 'Done' }).click();
+  await expect(reopened.getByTestId('photos-waiting')).toHaveCount(0);
   await expect.poll(async () => (await devState()).files, { timeout: 60_000 }).toBe(before.files + 2);
   const after = await devState();
   const rows = after.responses.slice(before.responses.length);

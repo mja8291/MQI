@@ -91,7 +91,9 @@ export interface DrivePort {
   cachedFolder(path: string[]): string | null;
   createFile(folderId: string, name: string, mime: string, bytes: Uint8Array): string;
   /** Starts a resumable upload session; returns an opaque session handle. */
-  startResumable(folderId: string, name: string, mime: string, totalBytes: number): string;
+  startResumable(folderId: string, name: string, mime: string, totalBytes: number, origin?: string): string;
+  /** W111: the size of a Drive file (bytes), or null when it is not there. */
+  fileSize(fileId: string): number | null;
   /** Sends bytes [start, start+len). Returns the file id once the last byte is received. */
   putChunk(session: string, bytes: Uint8Array, start: number, totalBytes: number): { done: boolean; fileId?: string };
   read(fileId: string): { mime: string; bytes: Uint8Array };
@@ -99,6 +101,11 @@ export interface DrivePort {
   thumbnail(fileId: string, px: number): { mime: string; bytes: Uint8Array } | null;
   /** The link written to the attachments tab (Drive's webViewLink). */
   viewUrl(fileId: string): string;
+}
+
+/** W111 (A3): email from the department account (the daily photo reminder). */
+export interface MailPort {
+  send(to: string, subject: string, body: string): void;
 }
 
 export interface Env {
@@ -112,6 +119,7 @@ export interface Env {
   props: PropsPort;
   crypto: CryptoPort;
   drive: DrivePort;
+  mail: MailPort;
   now(): number;
   log(message: string): void;
 }

@@ -10,6 +10,9 @@ import { MyAssessments } from "./MyAssessments";
 import { onMobile, runningInstalled, useOfflineReadiness } from "@/lib/offline/readiness";
 import { spaceAdvice } from "@/lib/photo-limits";
 import { useQueue } from "./useQueue";
+import { PhotosWaitingBanner } from "./PhotosWaitingBanner";
+import { SendPhotosNow } from "./SendPhotosNow";
+import { usePhotosWaiting } from "@/lib/offline/photos-waiting";
 import { api } from "@/lib/api";
 import type { AdminUser } from "@mqi/shared";
 
@@ -27,6 +30,9 @@ export function HomeTabs() {
   const { status, user, signOut } = useAuth();
   const [tab, setTab] = useState<Tab>("start");
   const [confirmSignOut, setConfirmSignOut] = useState(false);
+  // W111 (A1, A2): photos still on this phone, and the screen that sends them.
+  const photosWaiting = usePhotosWaiting();
+  const [sending, setSending] = useState(false);
 
   const [weak, setWeak] = useState(false);
   // "/?tab=sync" (Done screen, weak connection) and "/?tab=incomplete" open straight on that tab;
@@ -152,6 +158,7 @@ export function HomeTabs() {
             </div>
           ) : null}
           <OfflineReadyLine />
+          <PhotosWaitingBanner count={photosWaiting} onSend={() => setSending(true)} />
           {queue.pending.length > 0 ? (
             // v2 (W29): a standing reminder until every submitted survey has reached the server.
             <button
@@ -178,6 +185,11 @@ export function HomeTabs() {
         </div>
       ) : (
         <div className="pb-8">
+          {tab === "sync" ? (
+            <div className="-mt-4 mb-4">
+              <PhotosWaitingBanner count={photosWaiting} onSend={() => setSending(true)} />
+            </div>
+          ) : null}
           <QueueTab {...queue} show={tab === "incomplete" ? "drafts" : "pending"} weakConnection={tab === "sync" && weak} />
         </div>
       )}
@@ -186,9 +198,11 @@ export function HomeTabs() {
         open={confirmSignOut}
         title="Sign out?"
         message={
-          count > 0
-            ? `You have ${count} survey${count === 1 ? "" : "s"} in the queue. Drafts stay on this phone, and finished surveys will sync after you sign in again — nothing is lost.`
-            : "You'll need to sign in again, online, before using the app on this phone."
+          photosWaiting > 0
+            ? `${photosWaiting} ${photosWaiting === 1 ? "photo has" : "photos have"} not been sent yet. They stay on this phone and are sent after you sign in again on this phone. Better: send them first (Send photos now on Home). Never uninstall MQI or clear its data while photos are waiting.`
+            : count > 0
+              ? `You have ${count} survey${count === 1 ? "" : "s"} in the queue. Drafts stay on this phone, and finished surveys will sync after you sign in again — nothing is lost.`
+              : "You'll need to sign in again, online, before using the app on this phone."
         }
         confirmLabel="Sign out"
         onConfirm={() => {
@@ -197,6 +211,7 @@ export function HomeTabs() {
         }}
         onCancel={() => setConfirmSignOut(false)}
       />
+      {sending ? <SendPhotosNow onClose={() => setSending(false)} /> : null}
     </>
   );
 }

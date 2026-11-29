@@ -194,7 +194,7 @@ export class MemoryDrive implements DrivePort {
     this.createdFiles++;
     return id;
   }
-  startResumable(folderId: string, name: string, mime: string, totalBytes: number): string {
+  startResumable(folderId: string, name: string, mime: string, totalBytes: number, _origin?: string): string {
     const s = `session-${++this.seq}`;
     this.sessions.set(s, { folderId, name, mime, total: totalBytes, parts: [], size: 0 });
     return s;
@@ -218,6 +218,9 @@ export class MemoryDrive implements DrivePort {
   /** W109: the fake has no previews (as Drive for a file just made): the caller falls back to the photo. */
   thumbnail(_fileId: string, _px: number): { mime: string; bytes: Uint8Array } | null {
     return null;
+  }
+  fileSize(fileId: string): number | null {
+    return this.files.get(fileId)?.bytes.length ?? null;
   }
   read(fileId: string): { mime: string; bytes: Uint8Array } {
     const f = this.files.get(fileId);
@@ -256,6 +259,7 @@ export interface MemoryEnv extends Env {
   lock: MemoryLock;
   props: MemoryProps;
   drive: MemoryDrive;
+  mail: { sent: { to: string; subject: string; body: string }[]; send(to: string, subject: string, body: string): void };
   clock: { now: number };
   logs: string[];
 }
@@ -289,6 +293,12 @@ export function createMemoryEnv(opts: { now?: number; schools?: string[][] } = {
     props: new MemoryProps(),
     crypto: nodeCrypto,
     drive: new MemoryDrive(),
+    mail: {
+      sent: [] as { to: string; subject: string; body: string }[],
+      send(to: string, subject: string, body: string) {
+        this.sent.push({ to, subject, body });
+      },
+    },
     now,
     log: (m) => logs.push(m),
     clock,

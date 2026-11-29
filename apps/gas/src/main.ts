@@ -6,6 +6,8 @@ import { hashPassword } from './core/auth';
 import { PROP } from './core/context';
 import type { Env } from './core/ports';
 import { handleRequest } from './core/router';
+import { Ctx } from './core/context';
+import { sendPhotoReminders } from './core/reminders';
 import { SCHEMA_VERSION, setupCore, upgradeIfNeeded } from './core/setup';
 
 // Apps Script's V8 may disallow dynamic code generation; use Zod's interpreter path.
@@ -111,4 +113,25 @@ export function benchmarkPasswordHash(): void {
   }
   gasProps.set(PROP.PBKDF2_ITERATIONS, String(best));
   console.log(`PBKDF2_ITERATIONS set to ${best}. Existing passwords keep their own count until next changed.`);
+}
+
+/**
+ * W111 (A3): the daily photo reminder (run by a time trigger; see installDailyReminder). Emails each
+ * surveyor whose photos have waited more than a day, and the admin address a summary.
+ */
+export function dailyPhotoReminder(): void {
+  const env = createGasEnv();
+  const r = sendPhotoReminders(new Ctx(env, `reminder-${Date.now()}`, 'dailyPhotoReminder'));
+  console.log(`Photo reminders: ${r.surveyors} surveyor(s)${r.admin ? ', admin summary sent' : ''}.`);
+}
+
+/**
+ * W111 (A3): run ONCE from the Apps Script editor (each project: staging and production). Asks for
+ * the two new permissions (send email, run on a schedule) and schedules dailyPhotoReminder for 9–10
+ * am Pakistan time every day. Running it again replaces the schedule (never two).
+ */
+export function installDailyReminder(): void {
+  for (const t of ScriptApp.getProjectTriggers()) if (t.getHandlerFunction() === 'dailyPhotoReminder') ScriptApp.deleteTrigger(t);
+  ScriptApp.newTrigger('dailyPhotoReminder').timeBased().everyDays(1).atHour(9).create();
+  console.log('Daily photo reminder scheduled for 9–10 am every day.');
 }

@@ -2,7 +2,7 @@
 /**
  * Photo compression off the main thread (OffscreenCanvas), so the scoring screen never
  * freezes while a 12 MB camera photo is decoded. EXIF orientation honoured; size rules in
- * targets.ts (aim ≤ 400 KB, never above 450 KB).
+ * targets.ts (aim ≤ 280 KB, never above 320 KB since W111).
  */
 import { encodeWithinTarget } from './targets';
 

@@ -31,7 +31,7 @@
 
 import { MAX_BYTES, encodeWithinTarget } from "./targets";
 
-// v2 (W14): size rules live in targets.ts (aim ≤ 400 KB, never above 450 KB).
+// v2 (W14): size rules live in targets.ts (aim ≤ 280 KB, never above 320 KB since W111).
 
 export class UnprocessablePhotoError extends Error {}
 

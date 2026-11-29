@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ChevronDown } from "lucide-react";
-import type { StalledUploadsResult } from "@mqi/shared";
+import type { RescueStatus, StalledUploadsResult } from "@mqi/shared";
 import { api } from "@/lib/api";
 
 const ago = (iso: string) => {
@@ -20,6 +20,7 @@ export function StalledUploads() {
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [who, setWho] = useState("");
+  const [rescued, setRescued] = useState<Record<string, RescueStatus>>({});
 
   useEffect(() => {
     let alive = true;
@@ -95,6 +96,8 @@ export function StalledUploads() {
                         </span>
                       ) : null}
                     </div>
+                    {/* W111: ask the phone to rescue this survey's photos (not in a surveyor's screenshot view). */}
+                    {who ? null : <RescueLine surveyId={s.surveyId} status={rescued[s.surveyId] ?? s.rescue} onAsked={(st) => setRescued((m) => ({ ...m, [s.surveyId]: st }))} />}
                   </li>
                 ))}
               </ul>
@@ -103,5 +106,50 @@ export function StalledUploads() {
         </div>
       ) : null}
     </section>
+  );
+}
+
+const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+/**
+ * W111: "Rescue photos" for one survey. The surveyor's phone, the next time MQI is open with signal,
+ * sends again every photo of the survey it still has and reports the ones it no longer has; its
+ * answer shows here.
+ */
+function RescueLine({ surveyId, status, onAsked }: { surveyId: string; status?: RescueStatus; onAsked: (s: RescueStatus) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const ask = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      onAsked(await api<RescueStatus>("files.rescue", { surveyId }));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't ask the phone.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px]">
+      <button
+        type="button"
+        onClick={() => void ask()}
+        disabled={busy}
+        className="rounded-lg border border-brand px-2.5 py-1 font-semibold text-brand-deep hover:bg-brand-tint disabled:opacity-60"
+        title="The surveyor's phone resends every photo of this survey it still has, the next time MQI is open with signal"
+      >
+        {busy ? "Asking…" : status && !status.answeredAt ? "Ask again" : "Rescue photos"}
+      </button>
+      {status?.answeredAt ? (
+        <span className="text-ink-soft">
+          Phone answered {when(status.answeredAt)}: <span className="font-semibold text-ink">{status.resent ?? 0} sent again</span>
+          {status.missing ? <span className="font-semibold text-band-poor"> · {status.missing} not on the phone</span> : null}
+        </span>
+      ) : status ? (
+        <span className="text-ink-soft">Asked {when(status.askedAt)} · waiting for the phone (MQI open with signal)</span>
+      ) : null}
+      {error ? <span className="text-band-poor">{error}</span> : null}
+    </div>
   );
 }

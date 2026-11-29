@@ -1,7 +1,7 @@
 /**
  * W67: how many photos a survey can comfortably carry, and when to warn.
  *
- * Each photo is compressed on the phone to at most 450 KB (lib/image/targets.ts), typically
+ * Each photo is compressed on the phone to at most 320 KB (lib/image/targets.ts; 450 KB before W111), typically
  * 150–350 KB. Every photo is sent to Drive on its own after the survey (a few seconds each on a
  * fair signal), and the PDF report embeds each one. So:
  * - up to about 60 photos (≈ 15 MB) a survey sends in a few minutes and the report stays quick;

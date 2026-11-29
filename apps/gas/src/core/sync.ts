@@ -19,6 +19,7 @@ import { withLock } from './lock';
 import { appendByHeader, findRows } from './responses';
 import { forgetDashboard } from './reads';
 import { Table } from './system';
+import { rescueAsked } from './files';
 
 /**
  * sync.push: each item is one finished survey with its attachment records. The survey ID
@@ -204,5 +205,7 @@ export function pull(ctx: Ctx): PullResult {
       locations: Number(r.locations) || 0,
     }))
     .sort((a, b) => b.submittedAt.localeCompare(a.submittedAt));
-  return { surveys };
+  // W111: surveys an admin asked this phone to rescue (a Script Property, so no extra request).
+  const rescue = rescueAsked(ctx, me.id);
+  return rescue.length ? { surveys, rescue } : { surveys };
 }

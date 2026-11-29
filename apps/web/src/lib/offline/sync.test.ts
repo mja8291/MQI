@@ -13,6 +13,9 @@ import { backoffMs, flushPendingSubmissions, reconcilePhotos } from './sync';
 
 let env: MemoryEnv;
 let offline = false;
+/** W111: direct uploads to Drive refused (as an old page's security rules would). */
+let directBlocked = false;
+let directPuts = 0;
 /** Fails the next N calls to this action with no answer (as a dropped connection would). */
 const dropNext: Record<string, number> = {};
 /** W83: answers the next N calls to this action with a server error page (busy), as Google does under load. */
@@ -24,11 +27,26 @@ beforeEach(async () => {
   env = createMemoryEnv();
   seedDevEnv(env);
   offline = false;
+  directBlocked = false;
+  directPuts = 0;
+  try {
+    localStorage.clear();
+  } catch {
+    // no storage in this environment
+  }
   for (const k of Object.keys(dropNext)) delete dropNext[k];
   for (const k of Object.keys(busyNext)) delete busyNext[k];
   await Promise.all(db.tables.map((t) => t.clear()));
-  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     if (offline) throw new TypeError('Failed to fetch');
+    // W111: a direct upload goes to the Drive upload link the fake server opened ("session-N").
+    if (String(url).startsWith('session-')) {
+      if (directBlocked) throw new TypeError('Failed to fetch');
+      directPuts++;
+      const bytes = new Uint8Array(await new Response(init.body as BodyInit).arrayBuffer());
+      const r = env.drive.putChunk(String(url), bytes, 0, bytes.length);
+      return new Response(JSON.stringify({ kind: 'drive#file', id: r.fileId }), { status: 200 });
+    }
     const body = String(init.body);
     const action = (JSON.parse(body) as { action: string }).action;
     if (busyNext[action]) {
@@ -121,6 +139,16 @@ async function makeQueued(opts: { photoBytes?: number; tamper?: boolean } = {}):
 /** W54: confirmed on the server — only the "sent" marker is left on the phone, no survey, no photo bytes. */
 const confirmedAndFreed = async (id: string) =>
   Boolean(await db.sent.get(id)) && !(await db.surveys.get(id)) && (await db.photos.where('surveyId').equals(id).count()) === 0;
+/** The action of an API call; '' for a direct upload to Drive (its body is the photo). */
+const actionOf = (init: RequestInit): string => {
+  try {
+    return (JSON.parse(String(init.body)) as { action: string }).action;
+  } catch {
+    return '';
+  }
+};
+/** W111: the old route (files.upload) for tests about it: the direct route rests. */
+const oldRouteOnly = () => localStorage.setItem('mqi-direct-upload-off', String(Date.now() + 1e9));
 const rows = (id: string) => env.responses.objects(RESPONSES_TAB).filter((r) => r['Survey ID'] === id);
 const photoRows = (id: string) => env.responses.objects('MQI Survey Attachments').filter((r) => r['Survey ID'] === id && r['Photo URL']);
 
@@ -247,7 +275,7 @@ describe('sync engine', () => {
     let uploads = 0;
     const real = globalThis.fetch;
     vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
-      if ((JSON.parse(String(init.body)) as { action: string }).action === 'files.upload' && ++uploads === 2) throw new TypeError('Failed to fetch');
+      if (actionOf(init) === 'files.upload' && ++uploads === 2) throw new TypeError('Failed to fetch');
       return real(url, init);
     });
     await flushPendingSubmissions();
@@ -284,6 +312,7 @@ describe('sync engine', () => {
   });
 
   test('W83: a busy or slow server holds back only that survey; the rest of the queue still goes in the same run', async () => {
+    oldRouteOnly();
     const first = await makeQueued({ photoBytes: 2000 });
     const second = await makeQueued({ photoBytes: 2000 });
     busyNext['sync.push'] = 1;
@@ -394,6 +423,7 @@ describe('sync engine', () => {
   });
 
   test('W89: a photo this phone cannot read leaves the queue once the server has it (filed by QA/QC) or it is written off', async () => {
+    oldRouteOnly();
     const s = await makeQueued({ photoBytes: 1500 });
     await makeLegacy(s.id);
     const photoId = (await db.photos.where('surveyId').equals(s.id).first())!.id;
@@ -442,7 +472,7 @@ describe('W108: photos the server expects but the phone no longer queues', () =>
   async function answersOnly(s: SubmittedSurvey): Promise<string> {
     const real = globalThis.fetch;
     vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
-      if ((JSON.parse(String(init.body)) as { action: string }).action === 'files.upload') throw new TypeError('Failed to fetch');
+      if (['files.upload', 'files.directStart'].includes(actionOf(init))) throw new TypeError('Failed to fetch');
       return real(url, init);
     });
     await flushPendingSubmissions();
@@ -484,10 +514,84 @@ describe('W108: photos the server expects but the phone no longer queues', () =>
     let asked = 0;
     const real = globalThis.fetch;
     vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
-      if ((JSON.parse(String(init.body)) as { action: string }).action === 'files.mine') asked++;
+      if (actionOf(init) === 'files.mine') asked++;
       return real(url, init);
     });
     await reconcilePhotos();
     expect(asked).toBe(0);
+  });
+});
+
+describe('W111: photos straight to Google Drive; rescue asked by an admin', () => {
+  const fileState = (attachmentId: string) => Table.of(env, 'FILES', 'attachmentId').lookup(attachmentId)?.state;
+  const adminSession = () => {
+    const r = handleRequest(env, JSON.stringify({ action: 'auth.login', apiVersion: API_VERSION, payload: { email: 'admin@tcf.test', password: DEV_PASSWORD } }));
+    if (!r.ok) throw new Error('admin login failed');
+    return (r.data as WhoAmI).sessionToken;
+  };
+
+  test('a photo goes straight to Drive (no bytes through the server) and is recorded once', async () => {
+    const s = await makeQueued({ photoBytes: 5000 });
+    let viaServer = 0;
+    const real = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      if (actionOf(init) === 'files.upload') viaServer++;
+      return real(url, init);
+    });
+    await flushPendingSubmissions();
+    expect(directPuts).toBe(1);
+    expect(viaServer).toBe(0);
+    expect(photoRows(s.id)).toHaveLength(1);
+    expect(env.drive.createdFiles).toBe(1);
+    expect(await confirmedAndFreed(s.id)).toBe(true);
+  });
+
+  test('when Drive refuses the direct route, the photo still goes the old way, and the direct route rests', async () => {
+    directBlocked = true;
+    const s = await makeQueued({ photoBytes: 5000 });
+    await flushPendingSubmissions();
+    expect(photoRows(s.id)).toHaveLength(1);
+    expect(await confirmedAndFreed(s.id)).toBe(true);
+    expect(Number(localStorage.getItem('mqi-direct-upload-off'))).toBeGreaterThan(Date.now());
+    // The next photo goes the old way at once (no second refused attempt).
+    const t = await makeQueued({ photoBytes: 4000 });
+    await flushPendingSubmissions();
+    expect(photoRows(t.id)).toHaveLength(1);
+  });
+
+  test('an admin asks for a rescue: the phone sends what it has, reports what it lacks, and answers', async () => {
+    const real = globalThis.fetch;
+    // Answers only: photos find no connection.
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      if (['files.upload', 'files.directStart'].includes(actionOf(init))) throw new TypeError('Failed to fetch');
+      return real(url, init);
+    });
+    const kept = await makeQueued({ photoBytes: 5000 });
+    const lost = await makeQueued({ photoBytes: 4000 });
+    await flushPendingSubmissions();
+    vi.stubGlobal('fetch', real);
+    const keptPhoto = (await db.photos.where('surveyId').equals(kept.id).first())!.id;
+    const lostPhoto = (await db.photos.where('surveyId').equals(lost.id).first())!.id;
+    // The phone lost track of both queues; one photo's bytes are gone too.
+    await db.outbox.clear();
+    await db.surveys.update(kept.id, { status: 'synced' });
+    await db.photos.delete(lostPhoto);
+    await db.photoBytes.delete(lostPhoto);
+
+    const admin = adminSession();
+    for (const surveyId of [kept.id, lost.id]) {
+      const r = handleRequest(env, JSON.stringify({ action: 'files.rescue', apiVersion: API_VERSION, auth: { session: admin }, payload: { surveyId } }));
+      expect(r.ok).toBe(true);
+    }
+    await db.surveys.update(kept.id, { nextAttemptAt: 0 });
+    await flushPendingSubmissions(true);
+
+    expect(fileState(keptPhoto)).toBe('done');
+    expect(fileState(lostPhoto)).toBe('missing');
+    env.clock.now += 25 * 60 * 60 * 1000;
+    const stalled = handleRequest(env, JSON.stringify({ action: 'files.stalled', apiVersion: API_VERSION, auth: { session: admin }, payload: {} }));
+    const list = (stalled as { data: { surveys: { surveyId: string; rescue?: { resent?: number; missing?: number; answeredAt?: string } }[] } }).data.surveys;
+    expect(list.find((x) => x.surveyId === lost.id)?.rescue).toMatchObject({ resent: 0, missing: 1 });
+    expect(list.find((x) => x.surveyId === kept.id)).toBeUndefined(); // all its photos arrived
   });
 });

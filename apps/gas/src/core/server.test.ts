@@ -23,6 +23,8 @@ import { getSharded, putSharded } from './reads';
 import { columnRows } from './responses';
 import { handleRequest, scrub } from './router';
 import { Table } from './system';
+import { Ctx } from './context';
+import { sendPhotoReminders } from './reminders';
 
 let env: MemoryEnv;
 let seq = 0;
@@ -880,5 +882,65 @@ describe('W108 photo uploads under load; photos no longer on the phone', () => {
     ok(uploadOne(t, id, jpeg(1000, 5)));
     expect(ok(call<{ marked: number }>('files.notOnPhone', { attachmentIds: [id] }, t)).marked).toBe(0);
     expect(Table.of(env, 'FILES', 'attachmentId').lookup(id)?.state).toBe('done');
+  });
+});
+
+describe('W111 direct upload to Drive, rescue, daily reminder', () => {
+  const origin = 'https://tcfmqi.web.app';
+
+  test('directStart opens a link for the App address only; directDone records the photo once, checking its size', () => {
+    const t = login('surveyor@tcf.test');
+    const item = makeSurvey();
+    ok(push(t, item));
+    const a = item.attachments[0]!;
+    expect(code(call('files.directStart', { attachmentId: a.id, totalSize: a.size, origin: 'https://evil.example' }, t))).toBe('VALIDATION');
+    const start = ok(call<{ done: boolean; uploadUrl: string }>('files.directStart', { attachmentId: a.id, totalSize: a.size, origin }, t));
+    expect(start.done).toBe(false);
+    // A second start while the first is still in flight is told to wait.
+    expect(code(call('files.directStart', { attachmentId: a.id, totalSize: a.size, origin }, t))).toBe('LOCK_TIMEOUT');
+    // The phone sends the bytes to the link (here: the fake Drive) and reports the file id.
+    const wrong = env.drive.putChunk(env.drive.startResumable('x', 'w.jpg', 'image/jpeg', 10), jpeg(10, 3), 0, 10);
+    expect(code(call('files.directDone', { attachmentId: a.id, fileId: wrong.fileId }, t))).toBe('INTERNAL'); // wrong size
+    const put = env.drive.putChunk(start.uploadUrl, jpeg(a.size, 7), 0, a.size);
+    const done = ok(call<{ done: boolean; url: string }>('files.directDone', { attachmentId: a.id, fileId: put.fileId }, t));
+    expect(done.done).toBe(true);
+    expect(Table.of(env, 'FILES', 'attachmentId').lookup(a.id)?.state).toBe('done');
+    expect(attachmentRows(item.survey.id).filter((r) => r['Photo URL'])).toHaveLength(1);
+    // Asking again answers from the ledger; no second row.
+    ok(call('files.directDone', { attachmentId: a.id, fileId: put.fileId! }, t));
+    expect(attachmentRows(item.survey.id).filter((r) => r['Photo URL'])).toHaveLength(1);
+    expect(ok(call<{ done: boolean }>('files.directStart', { attachmentId: a.id, totalSize: a.size, origin }, t)).done).toBe(true);
+  });
+
+  test('an admin asks for a rescue; sync.pull tells that phone; its answer shows in the admin panel', () => {
+    const t = login('surveyor@tcf.test');
+    const admin = login('admin@tcf.test');
+    const item = makeSurvey();
+    ok(push(t, item));
+    expect(code(call('files.rescue', { surveyId: item.survey.id }, t))).toBe('FORBIDDEN'); // surveyors can't
+    ok(call('files.rescue', { surveyId: item.survey.id }, admin));
+    expect(ok(call<{ rescue?: string[] }>('sync.pull', {}, t)).rescue).toEqual([item.survey.id]);
+    expect(ok(call<{ rescue?: string[] }>('sync.pull', {}, admin)).rescue).toBeUndefined();
+    ok(call('files.rescueDone', { surveyId: item.survey.id, resent: 0, missing: 1 }, t));
+    expect(ok(call<{ rescue?: string[] }>('sync.pull', {}, t)).rescue).toBeUndefined();
+    env.clock.now += 25 * 60 * 60 * 1000;
+    const list = ok(call<{ surveys: { surveyId: string; rescue?: { resent?: number; missing?: number } }[] }>('files.stalled', {}, admin)).surveys;
+    expect(list.find((s) => s.surveyId === item.survey.id)?.rescue).toMatchObject({ resent: 0, missing: 1 });
+  });
+
+  test('the daily reminder emails each surveyor with photos waiting over a day, and the admin a summary', () => {
+    const t = login('surveyor@tcf.test');
+    const item = makeSurvey();
+    ok(push(t, item));
+    env.props.set('ADMIN_EMAIL', 'admin@tcf.test');
+    expect(sendPhotoReminders(new Ctx(env, 'r1', 'reminder'))).toEqual({ surveyors: 0, admin: false }); // not a day yet
+    env.clock.now += 25 * 60 * 60 * 1000;
+    expect(sendPhotoReminders(new Ctx(env, 'r2', 'reminder'))).toEqual({ surveyors: 1, admin: true });
+    const [toSurveyor, toAdmin] = env.mail.sent;
+    expect(toSurveyor!.to).toBe('surveyor@tcf.test');
+    expect(toSurveyor!.subject).toBe('MQI: 1 photo is still on your phone');
+    expect(toSurveyor!.body).toContain('OGS Trust Campus: 1 of 1 photos');
+    expect(toSurveyor!.body).toContain('Send photos now');
+    expect(toAdmin!.to).toBe('admin@tcf.test');
   });
 });

@@ -1,7 +1,7 @@
 /// <reference types="google-apps-script" />
 import type { Cell } from '@mqi/shared';
 import { PROP } from '../core/context';
-import type { CachePort, CryptoPort, DrivePort, Env, LockPort, PropsPort, ResponsesPort, SchoolsPort, SystemDbPort, TablePort } from '../core/ports';
+import type { CachePort, CryptoPort, DrivePort, MailPort, Env, LockPort, PropsPort, ResponsesPort, SchoolsPort, SystemDbPort, TablePort } from '../core/ports';
 
 /** Apps Script implementations of the ports. */
 
@@ -285,11 +285,12 @@ const drive: DrivePort = {
   createFile(folderId, name, mime, bytes) {
     return DriveApp.getFolderById(folderId).createFile(Utilities.newBlob(toGas(bytes), mime, name)).getId();
   },
-  startResumable(folderId, name, mime, totalBytes) {
+  startResumable(folderId, name, mime, totalBytes, origin) {
     const res = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable', {
       method: 'post',
       contentType: 'application/json; charset=UTF-8',
-      headers: { Authorization: `Bearer ${ScriptApp.getOAuthToken()}`, 'X-Upload-Content-Type': mime, 'X-Upload-Content-Length': String(totalBytes) },
+      // W111: a session opened with the App's origin lets the phone send the bytes straight to Drive.
+      headers: { Authorization: `Bearer ${ScriptApp.getOAuthToken()}`, 'X-Upload-Content-Type': mime, 'X-Upload-Content-Length': String(totalBytes), ...(origin ? { Origin: origin } : {}) },
       payload: JSON.stringify({ name, parents: [folderId] }),
       muteHttpExceptions: true,
     });
@@ -311,6 +312,13 @@ const drive: DrivePort = {
     if (code === 200 || code === 201) return { done: true, fileId: (JSON.parse(res.getContentText()) as { id: string }).id };
     throw new Error(`Drive chunk upload failed: ${code}`);
   },
+  fileSize(fileId) {
+    try {
+      return DriveApp.getFileById(fileId).getSize();
+    } catch {
+      return null;
+    }
+  },
   read(fileId) {
     const blob = DriveApp.getFileById(fileId).getBlob();
     return { mime: blob.getContentType() ?? 'application/octet-stream', bytes: fromGas(blob.getBytes()) };
@@ -331,6 +339,13 @@ const drive: DrivePort = {
   viewUrl: (fileId) => `https://drive.google.com/file/d/${fileId}/view?usp=drivesdk`,
 };
 
+/** W111 (A3): plain-text email from the department account. */
+const mail: MailPort = {
+  send(to, subject, body) {
+    MailApp.sendEmail({ to, subject, body, name: 'TCF MQI' });
+  },
+};
+
 export function createGasEnv(): Env {
   return {
     system: new SystemDb(),
@@ -342,6 +357,7 @@ export function createGasEnv(): Env {
     props,
     crypto: gasCrypto,
     drive,
+    mail,
     now: () => Date.now(),
     log: (m) => console.error(m),
   };
