@@ -75,6 +75,13 @@ test('minor defects page: three columns, filters, photos open, browse and downlo
   await alpha.getByRole('button', { name: /\+3\s*more photos/ }).click();
   await expect(alpha.getByRole('button', { name: /^Open photo:/ })).toHaveCount(8);
   await expect(alpha.getByRole('button', { name: /more photos/ })).toHaveCount(0);
+  // W115: the row folds back with Show less, and opens again with Show more.
+  await alpha.getByRole('button', { name: 'Show less' }).click();
+  await expect(alpha.getByRole('button', { name: /^Open photo:/ })).toHaveCount(5);
+  await alpha.getByRole('button', { name: 'Show more (3 more photos)' }).click();
+  await expect(alpha.getByRole('button', { name: /^Open photo:/ })).toHaveCount(8);
+  await expect(alpha.getByRole('button', { name: 'Show less' })).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('article', { name: 'Beta Campus' }).getByRole('button', { name: /^Show (more|less)/ })).toHaveCount(0);
   await expect(alpha.locator('img').first()).toBeVisible();
   expect(asked.filter((a) => a === 'public.photo:full')).toHaveLength(0); // thumbnails only until a photo is opened
 

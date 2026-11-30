@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from "react";
-import { ImageOff } from "lucide-react";
+import { ChevronDown, ChevronUp, ImageOff } from "lucide-react";
 import { ratingBand, upkeepRank } from "@mqi/shared";
 import type { MinorDefectCampus, MinorDefectPhoto } from "@mqi/shared";
 import { photoUrl } from "./photos";
@@ -40,6 +40,10 @@ const dateText = (iso: string) => {
 
 /** Up to this many thumbnails show before "+N more". */
 const FIRST_PHOTOS = 5;
+/** W115: up to this many defect items show while the row is folded. */
+const FIRST_ITEMS = 6;
+
+const plural = (n: number, one: string) => `${n} more ${one}${n === 1 ? "" : "s"}`;
 
 export const CampusRow = memo(function CampusRow({
   c,
@@ -53,12 +57,25 @@ export const CampusRow = memo(function CampusRow({
   onOpen: (c: MinorDefectCampus, index: number) => void;
 }) {
   const [all, setAll] = useState(false);
+  const rowRef = useRef<HTMLElement>(null);
   const band = ratingBand(c.minorScore);
   const shown = all ? c.photos : c.photos.slice(0, FIRST_PHOTOS);
   const more = c.photos.length - shown.length;
+  const shownItems = all ? items : items.slice(0, FIRST_ITEMS);
+  const moreItems = items.length - shownItems.length;
+  // W115: the row folds back too, not only opens; only rows with something hidden get the button.
+  const canFold = c.photos.length > FIRST_PHOTOS || items.length > FIRST_ITEMS;
+  const hidden = [moreItems ? plural(moreItems, "item") : "", more ? plural(more, "photo") : ""].filter(Boolean).join(", ");
+  const fold = () => {
+    setAll(false);
+    // Folding a long row would leave the reader further down the page: bring its top back into view.
+    const el = rowRef.current;
+    if (el && el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: "start" });
+  };
 
   return (
     <article
+      ref={rowRef}
       aria-label={c.campus}
       className="grid gap-x-6 gap-y-3 rounded-2xl border border-border bg-card p-4 md:grid-cols-[minmax(180px,0.8fr)_minmax(220px,1fr)_minmax(300px,2fr)] md:p-5"
     >
@@ -84,7 +101,7 @@ export const CampusRow = memo(function CampusRow({
       <div className="min-w-0">
         <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-ink-faint md:hidden">Defects</p>
         <ul className="flex flex-wrap gap-1.5" aria-label="Defects by item">
-          {items.map((it) => (
+          {shownItems.map((it) => (
             <li
               key={it.item}
               className={`inline-flex max-w-full items-center gap-1.5 rounded-lg border px-2 py-1 text-[12px] leading-tight ${
@@ -105,6 +122,7 @@ export const CampusRow = memo(function CampusRow({
             </li>
           ))}
         </ul>
+        {moreItems > 0 ? <p className="mt-1.5 text-[11.5px] text-ink-faint">+{plural(moreItems, "item")}</p> : null}
       </div>
 
       {/* 3 · Photos */}
@@ -128,6 +146,21 @@ export const CampusRow = memo(function CampusRow({
           </p>
         )}
       </div>
+
+      {canFold ? (
+        <div className="border-t border-border pt-2 md:col-span-3">
+          <button
+            type="button"
+            aria-expanded={all}
+            onClick={all ? fold : () => setAll(true)}
+            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[12.5px] font-semibold text-brand-deep hover:bg-brand-tint focus-visible:outline-2 focus-visible:outline-brand"
+          >
+            {all ? <ChevronUp size={15} aria-hidden /> : <ChevronDown size={15} aria-hidden />}
+            {all ? "Show less" : "Show more"}
+            {!all && hidden ? <span className="font-normal text-ink-soft">({hidden})</span> : null}
+          </button>
+        </div>
+      ) : null}
     </article>
   );
 });
