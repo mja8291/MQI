@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, Copy, KeyRound, ShieldCheck, ShieldOff, Trash2, UserPlus } from "lucide-react";
+import { Check, ChevronDown, Copy, KeyRound, ShieldCheck, ShieldOff, Trash2, UserPlus } from "lucide-react";
 import { ROLES, ROLE_LABEL } from "@mqi/shared";
 import type { AdminUser, CreateUserResult, IssuePasswordResult, Role } from "@mqi/shared";
 import { ScreenShell } from "@/components/ui/ScreenShell";
@@ -40,7 +40,8 @@ export default function AdminPage() {
   const [roleFor, setRoleFor] = useState<Record<string, Role>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<Pending>(null);
-  const [issued, setIssued] = useState<{ name: string; password: string; created?: boolean } | null>(null);
+  // W113: the one-time password shows where it was asked for: at the user's row, or under Create an account.
+  const [issued, setIssued] = useState<{ userId: string; name: string; password: string; created?: boolean } | null>(null);
   const [query, setQuery] = useState("");
   const [folded, setFolded] = useState<Record<SectionKey, boolean>>({ PENDING: false, ACTIVE: false, REVOKED: true });
   const [openUser, setOpenUser] = useState<string | null>(null);
@@ -84,7 +85,8 @@ export default function AdminPage() {
     if (c.kind === "delete") return run(c.user.id, () => api("admin.users.delete", { userId: c.user.id }));
     await run(c.user.id, async () => {
       const r = await api<IssuePasswordResult>("admin.issuePassword", { userId: c.user.id });
-      setIssued({ name: c.user.name, password: r.temporaryPassword });
+      setIssued({ userId: c.user.id, name: c.user.name, password: r.temporaryPassword });
+      setOpenUser(c.user.id);
     });
   }
 
@@ -92,7 +94,7 @@ export default function AdminPage() {
     e.preventDefault();
     await run("create", async () => {
       const r = await api<CreateUserResult>("admin.users.create", { name: form.name, email: form.email, role: form.role });
-      setIssued({ name: r.user.name, password: r.temporaryPassword, created: true });
+      setIssued({ userId: r.user.id, name: r.user.name, password: r.temporaryPassword, created: true });
       setForm({ name: "", email: "", role: "SURVEYOR" });
       setCreating(false);
     });
@@ -110,29 +112,6 @@ export default function AdminPage() {
           {error}
         </p>
       ) : null}
-      {issued ? (
-        <div className="rounded-xl border border-brand bg-brand-tint px-3.5 py-3 mb-4">
-          <div className="text-[12.5px] text-brand-deep mb-1.5">
-            {issued.created ? "Account created. " : ""}Temporary password for <span className="font-semibold">{issued.name}</span>. Give it to them in person or by phone; it is
-            shown only once. They must choose a new one when they sign in.
-          </div>
-          <div className="flex items-center gap-2">
-            <code className="flex-1 font-mono text-[15px] font-semibold text-ink bg-white rounded-lg px-3 py-2 select-all">{issued.password}</code>
-            <button
-              type="button"
-              aria-label="Copy temporary password"
-              onClick={() => void navigator.clipboard?.writeText(issued.password)}
-              className="h-10 w-10 rounded-lg border border-border bg-white flex items-center justify-center text-ink-soft"
-            >
-              <Copy size={15} />
-            </button>
-          </div>
-          <button type="button" onClick={() => setIssued(null)} className="mt-2 text-[12px] text-brand-deep underline">
-            Done
-          </button>
-        </div>
-      ) : null}
-
       {/* W90: surveys whose photos have waited more than a day. */}
       <StalledUploads />
 
@@ -164,6 +143,7 @@ export default function AdminPage() {
             </button>
           </form>
         ) : null}
+        {issued?.created ? <IssuedPassword issued={issued} onDone={() => setIssued(null)} /> : null}
       </div>
 
       <input
@@ -278,6 +258,7 @@ export default function AdminPage() {
                                     <Trash2 size={13} /> Delete
                                   </button>
                                 </div>
+                                {issued && !issued.created && issued.userId === u.id ? <IssuedPassword issued={issued} onDone={() => setIssued(null)} /> : null}
                               </>
                             ) : (
                               <div className="text-[11px] text-ink-faint mt-1.5">This is you.</div>
@@ -310,5 +291,50 @@ export default function AdminPage() {
         onCancel={() => setConfirm(null)}
       />
     </ScreenShell>
+  );
+}
+
+/**
+ * W113 (2026-11-30): the one-time password, shown where the admin asked for it (the user's row, or
+ * under Create an account) and scrolled into view. It used to show at the top of the page, out of
+ * sight of the button, so it looked as if nothing happened and passwords were issued again and again.
+ */
+function IssuedPassword({ issued, onDone }: { issued: { name: string; password: string; created?: boolean }; onDone: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    ref.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [issued.password]);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(issued.password);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // clipboard blocked: the password is selectable
+    }
+  };
+  return (
+    <div ref={ref} role="status" data-testid="issued-password" className="mt-3 rounded-xl border border-brand bg-brand-tint px-3.5 py-3">
+      <div className="text-[12.5px] text-brand-deep mb-1.5">
+        {issued.created ? "Account created. " : ""}Temporary password for <span className="font-semibold">{issued.name}</span>. Give it to them in person or by phone; it is shown
+        only once. They must choose a new one when they sign in.
+      </div>
+      <div className="flex items-center gap-2">
+        <code className="flex-1 font-mono text-[16px] font-semibold tracking-wide text-ink bg-white rounded-lg px-3 py-2 select-all">{issued.password}</code>
+        <button
+          type="button"
+          aria-label="Copy temporary password"
+          onClick={() => void copy()}
+          className="h-10 min-w-10 px-2 rounded-lg border border-border bg-white flex items-center justify-center gap-1 text-[12px] text-ink-soft"
+        >
+          {copied ? <Check size={15} /> : <Copy size={15} />}
+          {copied ? "Copied" : null}
+        </button>
+      </div>
+      <button type="button" onClick={onDone} className="mt-2 text-[12px] text-brand-deep underline">
+        Done
+      </button>
+    </div>
   );
 }

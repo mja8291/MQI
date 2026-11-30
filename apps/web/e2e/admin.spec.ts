@@ -44,7 +44,8 @@ test('sign-up, approval, temporary password and forced change', async ({ browser
   await row.getByRole('button', { name: new RegExp(email) }).click();
   await row.getByRole('button', { name: 'Temporary password' }).click();
   await admin.getByRole('button', { name: 'Issue password' }).click();
-  const temp = (await admin.locator('code').innerText()).trim();
+  // W113: the password shows in that user's row (it used to show at the top of the page, out of sight).
+  const temp = (await row.getByTestId('issued-password').locator('code').innerText()).trim();
   expect(temp).toMatch(/^[A-Za-z0-9]{10}$/);
 
   await signIn(user, email, temp);

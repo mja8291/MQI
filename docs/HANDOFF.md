@@ -203,7 +203,7 @@ docs/             parity-notes.md (decision log per W item), migration/cutover/p
 
 **Exact next steps (in order)**
 1. **The user (account owner) activates the daily reminder email, once per project:** open the Apps Script project (staging, then production), choose the function **installDailyReminder**, Run, and accept the two new permissions (send email as the account; run on a schedule). Until then nothing is emailed; everything else works. The production server was deployed with the new scopes and answers normally (checked 2026-11-29).
-2. Check **Manage users → Photos waiting more than a day** a day after W111/W112: counts should fall (direct uploads, background sending), photos phones no longer have should show as "no longer on the phone", and **Rescue photos** answers should appear. Those not on the phone need QA/QC (file from a draft PDF, or mark `lost` with the user's OK). Then the user's next request. Next work item: **W113**.
+2. Check **Manage users → Photos waiting more than a day** a day after W111/W112: counts should fall (direct uploads, background sending), photos phones no longer have should show as "no longer on the phone", and **Rescue photos** answers should appear. Those not on the phone need QA/QC (file from a draft PDF, or mark `lost` with the user's OK). Then the user's next request. Next work item: **W114**.
 3. Open user-side follow-ups (remind, don't do):
    - The **16 "Survey with App" campuses not in the App list** (W68 workbook `MQI-campus-school-list-2026-11-11.xlsx`, in the folder above the repo): partly covered by W73 (e.g. GGPS Ali Garh); the rest can be added through the "App Campus List Additions" tab once the user gives the details.
    - Trash the 17 trial photos in Drive as the owner account. Claude had no permission; the links are in `Removed trial attachments`.
@@ -386,7 +386,7 @@ npm run deploy:prod -w @mqi/budget
 Budget dev: `npm run dev:api` plus `npm run dev -w @mqi/budget` (port 5174); dev login `costs@tcf.test` (Cost Manager). Budget e2e: `npm run e2e -w @mqi/budget`.
 
 **Conventions**
-- Each change is a numbered work item (next: **W113**). Add a row to `docs/parity-notes.md`, add tests (`packages/shared/src/wNN.test.ts`, `server.test.ts` cases, `apps/web/e2e/wNN.spec.ts` as fits), and write the commit message as one plain sentence ending with `(WNN)`.
+- Each change is a numbered work item (next: **W114**). Add a row to `docs/parity-notes.md`, add tests (`packages/shared/src/wNN.test.ts`, `server.test.ts` cases, `apps/web/e2e/wNN.spec.ts` as fits), and write the commit message as one plain sentence ending with `(WNN)`.
 - Commit messages end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - Work on `main` (the user's setup; there are no PRs).
 
