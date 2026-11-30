@@ -595,3 +595,26 @@ describe('W111: photos straight to Google Drive; rescue asked by an admin', () =
     expect(list.find((x) => x.surveyId === kept.id)).toBeUndefined(); // all its photos arrived
   });
 });
+
+describe('W114: an empty answer to a photo call', () => {
+  test('is retried like a busy server, never a crash; the photo still goes up', async () => {
+    const s = await makeQueued({ photoBytes: 5000 });
+    const real = globalThis.fetch;
+    let emptied = 0;
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      if (actionOf(init) === 'files.directStart' && emptied === 0) {
+        emptied++;
+        return new Response(JSON.stringify({ ok: true, serverTime: new Date().toISOString(), rubricVersion: RUBRIC_VERSION, requestId: 'x' }), { status: 200 });
+      }
+      return real(url, init);
+    });
+    await flushPendingSubmissions();
+    expect(emptied).toBe(1);
+    const after = (await db.surveys.get(s.id))!;
+    expect(after.status).toBe('uploading'); // waiting to retry, not failed
+    expect(await db.outbox.where('surveyId').equals(s.id).count()).toBe(1);
+    await db.surveys.update(s.id, { nextAttemptAt: 0 });
+    await flushPendingSubmissions(true);
+    expect(photoRows(s.id)).toHaveLength(1);
+  });
+});

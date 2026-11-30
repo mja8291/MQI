@@ -277,7 +277,7 @@ async function uploadPhoto(attachmentId: string): Promise<UploadResult | 'missin
     if (fresh.uploadedChunks.includes(i) && !(i === count - 1 && last === null)) continue;
     const part = await readPhotoPart(attachmentId, i * UPLOAD_CHUNK_BYTES, (i + 1) * UPLOAD_CHUNK_BYTES);
     try {
-      last = await api<UploadResult>('files.upload', { attachmentId, chunkIndex: i, chunkCount: count, totalSize: p.size, data: base64Encode(part), sha256: bytesToHex(sha256(part)) });
+      last = await answered<UploadResult>('files.upload', { attachmentId, chunkIndex: i, chunkCount: count, totalSize: p.size, data: base64Encode(part), sha256: bytesToHex(sha256(part)) });
     } catch (e) {
       // The server already has more (or fewer) chunks than we thought: adopt its list, retry from there.
       if (e instanceof ApiCallError && e.code === 'CONFLICT' && ++conflicts <= 3) {
@@ -294,6 +294,17 @@ async function uploadPhoto(attachmentId: string): Promise<UploadResult | 'missin
   }
   if (!last) throw new Error('No chunk of the photo was sent'); // unreachable: the last chunk always goes
   return last;
+}
+
+/**
+ * W114: a photo call whose answer came back empty is a server hiccup, not a crash: it is retried like
+ * any busy server (INTERNAL is transient) and the call's name reaches the ErrorLog. A phone once
+ * failed with "Cannot read properties of undefined (reading 'done')" in the middle of an upload.
+ */
+async function answered<T>(action: string, payload: unknown): Promise<T> {
+  const r = await api<T>(action, payload);
+  if (r === undefined || r === null || typeof r !== 'object') throw new ApiCallError('INTERNAL', `The server gave no answer to ${action}; it will be tried again.`);
+  return r;
 }
 
 const DIRECT_OFF_KEY = 'mqi-direct-upload-off';
@@ -330,7 +341,7 @@ function directOff(reason: string): void {
  */
 async function uploadDirect(attachmentId: string, size: number, mime: string): Promise<UploadResult | null> {
   if (!directAllowed()) return null;
-  const start = await api<DirectStartResult>('files.directStart', { attachmentId, totalSize: size, origin: location.origin });
+  const start = await answered<DirectStartResult>('files.directStart', { attachmentId, totalSize: size, origin: location.origin });
   if (start.done) return { received: [0], done: true, url: start.url };
   const bytes = await readPhotoPart(attachmentId, 0, size);
   const controller = new AbortController();
@@ -358,7 +369,7 @@ async function uploadDirect(attachmentId: string, size: number, mime: string): P
     directOff('Drive gave no file id');
     return null;
   }
-  const done = await api<UploadResult>('files.directDone', { attachmentId, fileId });
+  const done = await answered<UploadResult>('files.directDone', { attachmentId, fileId });
   await savePhotoProgress(attachmentId, { uploadedChunks: [0] });
   return done;
 }
@@ -454,7 +465,7 @@ async function uploadPhotos(force: boolean): Promise<boolean> {
           notifyChanged();
           continue;
         }
-        if (!r.done) throw new Error('The photo upload did not finish'); // retried with backoff
+        if (!r?.done) throw new Error('The photo upload did not finish'); // retried with backoff
         // W87: marked sent first, on its own (it may need a fresh copy of the photo, see savePhotoProgress).
         await savePhotoProgress(entry.attachmentId!, { uploaded: true, url: r.url });
         await finishEntry(entry, now, false);
@@ -595,7 +606,7 @@ export async function rescuePhotos(surveyIds: readonly string[]): Promise<void> 
         // The survey left this phone but the photo didn't: send it now.
         try {
           const r = await uploadPhoto(id);
-          if (r !== 'missing' && r.done) resent++;
+          if (r !== 'missing' && r?.done) resent++;
           else gone.push(id);
         } catch {
           // Not sent this time; the next rescue or check tries again.

@@ -31,7 +31,8 @@ const TIMEOUT_MS = 45_000;
 // W107: the Minor defects list is worked out from every survey when the server's copy is older than 10 minutes.
 // W108: a photo chunk waits as long as survey answers do; giving up at 45 s sent the same photo again
 // while the first was still being written, and held back the survey's other photos.
-const SLOW_ACTIONS: Record<string, number> = { 'sync.push': 90_000, 'files.upload': 90_000, 'public.minorDefects': 120_000 };
+// W114: the direct-upload calls too (opening a Drive link can take a while on a busy server).
+const SLOW_ACTIONS: Record<string, number> = { 'sync.push': 90_000, 'files.upload': 90_000, 'files.directStart': 90_000, 'files.directDone': 90_000, 'public.minorDefects': 120_000 };
 
 export async function rawCall<T>(action: string, payload: unknown, session?: string | null): Promise<ApiResponse<T>> {
   // W70: the working sign is on while the server is being asked.
