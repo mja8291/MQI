@@ -109,6 +109,8 @@ export interface ScenarioConfig {
   siblingBandRates?: Record<string, number | null>;
   /** W103: budget cut required (Rs M); campuses are taken out (see BudgetResult.cut). Blank or 0 = no cut. */
   budgetCut?: number | null;
+  /** W118: the cut is taken out of the categories only when implemented; unset (saved before W118) = implemented. */
+  budgetCutApplied?: boolean;
   /** W92, retired in W116: no longer costed; kept so saved scenarios still load. */
   rmPlanSiblings?: {
     otherLastYearRate?: number | null;
@@ -201,6 +203,8 @@ export interface BudgetCut {
   units: CutUnit[];
   /** True when every campus outside the Unsafe categories was taken and the target was still not reached. */
   short: boolean;
+  /** W118: false = worked out only (a proposal); the categories and totals are untouched. */
+  applied: boolean;
 }
 
 export interface RegionLine {

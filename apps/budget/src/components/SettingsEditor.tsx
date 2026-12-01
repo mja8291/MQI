@@ -292,6 +292,14 @@ export function SettingsEditor({
   const withSiblings = campusCats.map((c) => live(c.id)).filter((r): r is CategoryResult => !!r && r.siblings > 0);
   const sibCost = (r: CategoryResult) => r.selected.filter((p) => p.role === 'sibling').reduce((t, p) => t + p.rate, 0);
   const shortlistedSibTotal = withSiblings.reduce((t, r) => t + sibCost(r), 0);
+  // W118: the budget cut, once implemented, greys the Main Stream and sibling tables.
+  const cutDone = !!result?.cut?.applied && result.cut.units.length > 0;
+  const cutBadge = cutDone ? (
+    <span className="rounded-full bg-ink/80 px-2.5 py-0.5 text-[12px] font-semibold text-white" data-testid="cut-implemented">
+      Budget cut implemented: {int(result!.cut!.units.length)} campuses
+      {result!.cut!.units.some((u) => u.siblings.length) ? ` + ${int(result!.cut!.units.reduce((n, u) => n + u.siblings.length, 0))} siblings` : ""} out (Rs {rs(result!.cut!.achieved)}M)
+    </span>
+  ) : null;
   const hostName = new Map(campuses.map((c) => [c.campusId, c.name]));
   const anticipatedTotal = sum(anticipated, (r) => r.budget);
   /**
@@ -389,7 +397,7 @@ export function SettingsEditor({
       <SectionMenu
         sections={[
           { id: "set-general", label: "General" },
-          { id: "set-campus", label: "Campus categories" },
+          { id: "set-campus", label: "Main Stream" },
           { id: "set-siblings", label: "Sibling campuses" },
           { id: "set-anticipated", label: "Anticipated" },
           { id: "set-total", label: "Grand total" },
@@ -419,7 +427,7 @@ export function SettingsEditor({
         <label>
           Budget cut required (Rs M)
           <div className="mt-1">
-            <Num label="Budget cut required" width="w-28" placeholder="none" value={config.budgetCut} onChange={(v) => onChange({ ...config, budgetCut: v })} />
+            <Num label="Budget cut required" width="w-28" placeholder="none" value={config.budgetCut} onChange={(v) => onChange({ ...config, budgetCut: v, budgetCutApplied: false })} />
           </div>
         </label>
         <p className="basis-full text-ink-soft">
@@ -427,9 +435,10 @@ export function SettingsEditor({
         </p>
       </section>
 
-      <section id="set-campus" className="card p-4 overflow-x-auto scroll-mt-32">
+      <section id="set-campus" className={`card p-4 overflow-x-auto scroll-mt-32 ${cutDone ? "bg-surface/70" : ""}`} data-cut={cutDone ? "implemented" : undefined}>
         <div className="flex flex-wrap items-center gap-3 mb-1">
-          <h2 className="font-semibold text-brand-deep">Campus categories (in precedence order)</h2>
+          <h2 className="font-semibold text-brand-deep">Main Stream (in precedence order)</h2>
+          {cutBadge}
           <div className="flex-1" />
           <span className="text-[12px] text-ink-faint">{mqiAsOf ? `MQI results as of ${dateTime(mqiAsOf)}` : ''}</span>
           <button type="button" className="btn" onClick={onPull} disabled={pulling}>
@@ -439,7 +448,7 @@ export function SettingsEditor({
         <p className="text-ink-soft mb-2">
           A campus goes to the first category it qualifies for. Campuses, Rate and Budget update live from the latest MQI results. Caps are optional: leave them blank for no cap; when set they fill worst MQI first and TBD slots count against them.
         </p>
-        <table className="tbl" data-testid="campus-settings">
+        <table className={`tbl ${cutDone ? "opacity-60" : ""}`} data-testid="campus-settings">
           <thead>
             <tr>
               <th>Order</th>
@@ -568,12 +577,15 @@ export function SettingsEditor({
         </button>
       </section>
 
-      <section id="set-siblings" className="card p-4 overflow-x-auto scroll-mt-32" data-testid="rm-siblings">
-        <h2 className="font-semibold text-brand-deep mb-1">Sibling campuses</h2>
+      <section id="set-siblings" className={`card p-4 overflow-x-auto scroll-mt-32 ${cutDone ? "bg-surface/70" : ""}`} data-testid="rm-siblings" data-cut={cutDone ? "implemented" : undefined}>
+        <div className="mb-1 flex flex-wrap items-center gap-3">
+          <h2 className="font-semibold text-brand-deep">Sibling campuses</h2>
+          {cutBadge}
+        </div>
         <p className="text-ink-soft mb-2">
           Siblings of shortlisted campuses: they share an e-compound with a campus in a category above and are shown by their own MQI band. Each sibling is costed at its main campus&apos;s category rate unless you enter a rate for its band (they count against that cap).
         </p>
-        <table className="tbl">
+        <table className={`tbl ${cutDone ? "opacity-60" : ""}`}>
           <thead>
             <tr>
               <th>Line</th>
@@ -692,7 +704,7 @@ export function SettingsEditor({
         <table className="tbl max-w-xl">
           <tbody>
             <tr>
-              <td>Campus categories</td>
+              <td>Main Stream</td>
               <td className="num">Rs {rs(campusTotal)}M</td>
             </tr>
             <tr>
@@ -703,14 +715,14 @@ export function SettingsEditor({
               <td>Anticipated categories</td>
               <td className="num">Rs {rs(anticipatedTotal)}M</td>
             </tr>
-            {result?.cut ? (
+            {cutDone && result?.cut ? (
               <tr className="text-ink-soft">
-                <td>Before the budget cut: Rs {rs(result.cut.before)}M; cut made</td>
+                <td>Before the budget cut: Rs {rs(result.cut.before)}M; cut implemented</td>
                 <td className="num">− Rs {rs(result.cut.achieved)}M</td>
               </tr>
             ) : null}
             <tr className="font-semibold text-brand-deep text-[15px]">
-              <td>Grand total{result?.cut ? ' (after the cut)' : ''}</td>
+              <td>Grand total{cutDone ? ' (after the cut)' : ''}</td>
               <td className="num" data-testid="grand-total-value">Rs {rs(campusTotal + shortlistedSibTotal + anticipatedTotal)}M</td>
             </tr>
           </tbody>
@@ -720,15 +732,32 @@ export function SettingsEditor({
       {/* W103: the campuses the budget cut took out (trade-offs), each with the siblings that went with it. */}
       {result?.cut ? (
         <section id="set-cut" className="card p-4 overflow-x-auto scroll-mt-32" data-testid="budget-cut">
-          <h2 className="font-semibold text-brand-deep mb-1">Budget cut: trade-off campuses</h2>
+          <div className="mb-1 flex flex-wrap items-center gap-3">
+            <h2 className="font-semibold text-brand-deep">Budget cut: trade-off campuses</h2>
+            {cutBadge ?? (
+              <span className="rounded-full bg-amber-tint px-2.5 py-0.5 text-[12px] font-semibold text-amber">Proposed, not implemented</span>
+            )}
+            <div className="flex-1" />
+            {/* W118: implementing takes these campuses out of Main Stream and the sibling table; reverting puts them back. */}
+            <button
+              type="button"
+              className={`btn ${cutDone ? "" : "btn-primary"}`}
+              disabled={!result.cut.units.length}
+              onClick={() => onChange({ ...config, budgetCutApplied: !cutDone })}
+              data-testid="cut-toggle"
+            >
+              {cutDone ? "Revert budget cut" : "Implement budget cut"}
+            </button>
+          </div>
           <p className="text-ink-soft mb-2">
-            Cut asked for <b>Rs {rs(result.cut.target)}M</b>; cut made <b>Rs {rs(result.cut.achieved)}M</b> ({int(result.cut.units.length)} {result.cut.units.length === 1 ? 'campus' : 'campuses'}
-            {result.cut.units.some((u) => u.siblings.length) ? ` + ${int(result.cut.units.reduce((n, u) => n + u.siblings.length, 0))} siblings` : ''}), whole campuses only. Taken from the bottom campus
-            category first, highest MQI first, each with its e-compound siblings; the Unsafe categories are never cut.
+            Cut asked for <b>Rs {rs(result.cut.target)}M</b>; {cutDone ? "cut made" : "cut proposed"} <b>Rs {rs(result.cut.achieved)}M</b> ({int(result.cut.units.length)} {result.cut.units.length === 1 ? 'campus' : 'campuses'}
+            {result.cut.units.some((u) => u.siblings.length) ? ` + ${int(result.cut.units.reduce((n, u) => n + u.siblings.length, 0))} siblings` : ''}), whole campuses only. Taken from Main Stream: every
+            Good campus first, then Average, then Poor, highest MQI first within each, each with its e-compound siblings; the Unsafe categories are never cut.
+            {cutDone ? " Implemented: these campuses are out of Main Stream and the sibling table." : " Not implemented yet: Main Stream, the siblings and the totals still include them."}
           </p>
           {result.cut.short ? (
             <p className="mb-2 rounded-lg bg-warn-tint p-2 text-[13px] text-warn" role="alert">
-              Every campus outside the Unsafe categories has been taken and the cut is still Rs {rs(result.cut.target - result.cut.achieved)}M short.
+              Every Main Stream campus outside the Unsafe categories {cutDone ? "has been" : "would be"} taken and the cut is still Rs {rs(result.cut.target - result.cut.achieved)}M short.
             </p>
           ) : null}
           <table className="tbl">

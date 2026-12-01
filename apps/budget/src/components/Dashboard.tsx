@@ -33,7 +33,7 @@ export function Dashboard({ scenario, result, onSettings }: { scenario: Scenario
           value={rs(result.total)}
           label="Total budget (Rs M)"
           testId="total"
-          sub={result.cut ? `After a cut of Rs ${rs(result.cut.achieved)}M (${int(result.cut.units.length)} campuses)` : undefined}
+          sub={result.cut ? (result.cut.applied ? `After a cut of Rs ${rs(result.cut.achieved)}M (${int(result.cut.units.length)} campuses)` : `Cut of Rs ${rs(result.cut.achieved)}M proposed, not implemented`) : undefined}
           onClick={result.cut ? onSettings : undefined}
         />
         <StatButton

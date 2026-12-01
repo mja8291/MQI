@@ -237,7 +237,9 @@ export function runBudget(campuses: readonly BudgetCampus[], config: ScenarioCon
   });
 
   // W103: the budget cut takes whole campuses (with their siblings) out, bottom category first.
-  const cut = applyBudgetCut(results, config.budgetCut ?? 0);
+  // W118: the cut is worked out always, but campuses leave the categories only once it is implemented
+  // (a scenario saved before W118 has no flag: its cut stays implemented).
+  const cut = applyBudgetCut(results, config.budgetCut ?? 0, config.budgetCutApplied ?? true);
   if (cut?.short) warnings.push(`Budget cut: only Rs ${cut.achieved.toFixed(2)}M of Rs ${cut.target.toFixed(2)}M could be cut without touching the Unsafe categories.`);
 
   // W116: R&M Plan siblings in no category (W92) are no longer costed: only the siblings of shortlisted
@@ -325,17 +327,26 @@ export function runBudget(campuses: readonly BudgetCampus[], config: ScenarioCon
  * with it (one unit); then the category above, and so on. The Unsafe categories are never cut. The
  * last unit is kept out only if that lands closer to the target than leaving it in. Changes `results`.
  */
-export function applyBudgetCut(results: CategoryResult[], target: number): BudgetCut | undefined {
+/** W118: a cut unit's main campus band, in cut order: Good (and Excellent) first, then Average, then Poor. */
+const CUT_BAND_RANK: Record<string, number> = { Excellent: 0, Good: 0, Average: 1, Poor: 2 };
+
+export function applyBudgetCut(results: CategoryResult[], target: number, apply = true): BudgetCut | undefined {
   if (!(target > 0)) return undefined;
   const before = results.reduce((t, r) => t + r.budget, 0);
   const cats = results.filter((r) => r.category.kind === 'campus' && r.category.rule?.type !== 'unsafe').reverse();
-  const order: { r: CategoryResult; unit: PlacedCampus[] }[] = [];
-  for (const r of cats) {
+  // W118: across the main stream (every campus category but the Unsafe ones): all Good campuses first,
+  // then Average, then Poor; within a band the highest MQI first; each with its e-compound siblings.
+  const order: { r: CategoryResult; unit: PlacedCampus[]; rank: number; score: number; cat: number }[] = [];
+  cats.forEach((r, cat) => {
     const units = new Map<number, PlacedCampus[]>();
     for (const p of r.selected) units.set(p.unit, [...(units.get(p.unit) ?? []), p]);
-    const score = (u: PlacedCampus[]) => Math.max(...u.filter((p) => p.role === 'primary').map((p) => p.campus.score ?? -1));
-    for (const unit of [...units.values()].sort((a, b) => score(b) - score(a))) order.push({ r, unit });
-  }
+    for (const unit of units.values()) {
+      const mains = unit.filter((p) => p.role === 'primary');
+      const lead = (mains.length ? mains : unit).reduce((a, b) => ((b.campus.score ?? -1) > (a.campus.score ?? -1) ? b : a));
+      order.push({ r, unit, rank: CUT_BAND_RANK[lead.campus.band ?? ''] ?? 3, score: lead.campus.score ?? -1, cat });
+    }
+  });
+  order.sort((a, b) => a.rank - b.rank || b.score - a.score || a.cat - b.cat);
   const taken: typeof order = [];
   let saved = 0;
   for (const item of order) {
@@ -360,6 +371,7 @@ export function applyBudgetCut(results: CategoryResult[], target: number): Budge
       cost: unit.reduce((t, p) => t + p.rate, 0),
     };
   });
+  if (!apply) return { target, achieved: saved, before, units, short: saved < target - EPS && taken.length === order.length, applied: false };
   // Take them out of their categories.
   const out = new Set(taken.flatMap(({ unit }) => unit.map((p) => p.campus.campusId)));
   for (const r of cats) {
@@ -370,7 +382,7 @@ export function applyBudgetCut(results: CategoryResult[], target: number): Budge
     r.siblings = kept.filter((p) => p.role === 'sibling').length;
     r.budget = kept.reduce((t, p) => t + p.rate, 0) + r.tbd * r.rate;
   }
-  return { target, achieved: saved, before, units, short: saved < target - EPS && taken.length === order.length };
+  return { target, achieved: saved, before, units, short: saved < target - EPS && taken.length === order.length, applied: true };
 }
 
 // ---- scenarios ----

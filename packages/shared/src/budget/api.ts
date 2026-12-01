@@ -47,6 +47,7 @@ export const scenarioConfigSchema = z.object({
   assumptions: z.record(z.string().max(120), metaSchema),
   siblingBandRates: z.record(z.string().max(20), money.nullable()).optional(),
   budgetCut: money.nullable().optional(),
+  budgetCutApplied: z.boolean().optional(),
   rmPlanSiblings: z
     .object({ otherLastYearRate: money.nullable().optional(), unknownLastYearRate: money.nullable().optional(), rates: z.record(z.string().max(80), money.nullable()).optional() })
     .optional(),

@@ -31,6 +31,30 @@ const cat = (r: ReturnType<typeof runBudget>, id: string) => r.categories.find((
 const ids = (list: { campus: BudgetCampus }[]) => list.map((p) => p.campus.campusId);
 
 describe('budgetEngine', () => {
+  it('W118: the cut takes every Good main-stream campus first (whatever its category), then Average, then Poor; a proposal until implemented', () => {
+    const p1 = campus({ campusId: 'P1', score: 40 });
+    const a1 = campus({ campusId: 'A1', score: 60 });
+    const gInPoor = campus({ campusId: 'G1', score: 75 }); // Good, put in the Poor category by hand
+    const g2 = campus({ campusId: 'G2', score: 72, eCompoundNo: 'E' });
+    const g2sib = campus({ campusId: 'G2S', score: null, eCompoundNo: 'E' });
+    const GOOD: BudgetCategory = { id: 'good', name: 'Bottom Good', kind: 'campus', rule: { type: 'bottomN', band: 'Good', n: 10 }, lastYearRate: 1 };
+    const cats = [{ ...POOR, includeIds: ['G1'] }, AVG, GOOD]; // rates 2, 1.5, 1
+    const list = [p1, a1, gInPoor, g2, g2sib];
+    const full = runBudget(list, config(cats)).total; // 2 + 2 + 1.5 + 1 + 1 = 7.5
+    // Asked 4: G1 (Good, in Poor: 2), G2 + sibling (2) = 4: both Good units before any Average or Poor campus.
+    const proposal = runBudget(list, config(cats, { budgetCut: 4, budgetCutApplied: false }));
+    expect(proposal.cut!.units.map((u) => u.campusId)).toEqual(['G1', 'G2']);
+    expect(proposal.cut!.applied).toBe(false);
+    expect(proposal.total).toBeCloseTo(full); // not implemented: nothing leaves the categories
+    expect(ids(cat(proposal, 'poor').selected).sort()).toEqual(['G1', 'P1']);
+    const done = runBudget(list, config(cats, { budgetCut: 4, budgetCutApplied: true }));
+    expect(done.total).toBeCloseTo(full - 4);
+    expect(ids(cat(done, 'poor').selected)).toEqual(['P1']);
+    expect(cat(done, 'good').selected).toHaveLength(0);
+    // Asked 5.5: then Average (A1, 1.5), and Poor is untouched.
+    expect(runBudget(list, config(cats, { budgetCut: 5.5 })).cut!.units.map((u) => u.campusId)).toEqual(['G1', 'G2', 'A1']);
+  });
+
   it('W103: budget cut takes the bottom category first, highest MQI first, with its siblings; closest to the target; Unsafe never cut', () => {
     const crit = campus({ campusId: 'U1', score: 30, unsafe: 'critical' });
     const p1 = campus({ campusId: 'P1', score: 35 });
