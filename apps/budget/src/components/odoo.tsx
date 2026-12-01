@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 
 /**
  * W117: layout pieces in the manner of Odoo's web client: a control panel (breadcrumbs, record
@@ -168,6 +168,9 @@ export function useLocalChoice<T extends string>(key: string, fallback: T, allow
 /** Odoo settings: a sticky menu of the page's sections; the one in view is marked. */
 export function SectionMenu({ sections }: { sections: { id: string; label: string }[] }) {
   const [active, setActive] = useState(sections[0]?.id ?? '');
+  // W119: the menu folds to a narrow strip (remembered in this browser) to give the tables more room.
+  const [fold, setFold] = useLocalChoice<'open' | 'closed'>('budget.sectionMenu', 'open', ['open', 'closed']);
+  const closed = fold === 'closed';
   const ids = sections.map((s) => s.id).join('|');
   useEffect(() => {
     const els = ids
@@ -185,8 +188,22 @@ export function SectionMenu({ sections }: { sections: { id: string; label: strin
     els.forEach((e) => io.observe(e));
     return () => io.disconnect();
   }, [ids]);
+  if (closed)
+    return (
+      <nav aria-label="Settings sections" className="sticky top-28 hidden w-9 self-start lg:block">
+        <button type="button" onClick={() => setFold('open')} aria-expanded={false} title="Show the section menu" aria-label="Show the section menu" className="grid h-9 w-9 place-items-center rounded-lg border border-border bg-white text-ink-soft hover:text-brand">
+          <PanelLeftOpen size={17} aria-hidden />
+        </button>
+      </nav>
+    );
   return (
-    <nav aria-label="Settings sections" className="sticky top-28 hidden self-start lg:block">
+    <nav aria-label="Settings sections" className="sticky top-28 hidden w-[190px] self-start lg:block">
+      <div className="mb-1 flex items-center justify-between pl-3">
+        <span className="text-[11px] font-semibold uppercase tracking-wide text-ink-faint">Sections</span>
+        <button type="button" onClick={() => setFold('closed')} aria-expanded title="Hide the section menu" aria-label="Hide the section menu" className="grid h-7 w-7 place-items-center rounded-md text-ink-soft hover:bg-white hover:text-brand">
+          <PanelLeftClose size={16} aria-hidden />
+        </button>
+      </div>
       <ul className="space-y-0.5 text-[13px]">
         {sections.map((s) => (
           <li key={s.id}>

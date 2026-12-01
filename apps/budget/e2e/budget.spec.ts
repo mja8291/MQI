@@ -62,6 +62,15 @@ test('R&M Budget: import, cycle, two scenarios, compare and the budget book in t
     await page.getByRole('button', { name: 'Expand all' }).click();
     await expect(regions.locator('tbody tr')).toHaveCount(rowsBefore);
   }
+  // W119: the Settings section menu folds away and comes back.
+  await page.getByRole('tab', { name: 'Settings' }).click();
+  const menu = page.getByRole('navigation', { name: 'Settings sections' });
+  await menu.getByRole('button', { name: 'Hide the section menu' }).click();
+  await expect(menu.getByRole('link', { name: 'Main Stream' })).toHaveCount(0);
+  if (shot) await page.screenshot({ path: `${shot}-menu-closed.png` });
+  await menu.getByRole('button', { name: 'Show the section menu' }).click();
+  await expect(menu.getByRole('link', { name: 'Main Stream' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Dashboard' }).click();
   if (shot) {
     await page.getByRole('tab', { name: 'Settings' }).click();
     await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: 'Sibling campuses' }).click();

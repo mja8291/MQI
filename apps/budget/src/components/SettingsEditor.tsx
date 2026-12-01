@@ -393,7 +393,7 @@ export function SettingsEditor({
 
   return (
     // W117: an Odoo-style settings page: a sticky menu of the sections on the left.
-    <div className="grid gap-4 lg:grid-cols-[190px_minmax(0,1fr)]">
+    <div className="grid gap-4 lg:grid-cols-[auto_minmax(0,1fr)]">
       <SectionMenu
         sections={[
           { id: "set-general", label: "General" },
