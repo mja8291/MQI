@@ -5,6 +5,7 @@ import { dateTime, int, rs, score } from '../lib/format';
 import { CapBadge } from './CapBadge';
 import { BandBreakdown } from './BandBreakdown';
 import { SectionMenu } from './odoo';
+import { BudgetCutSection } from './BudgetCut';
 
 const SEEDED = new Set(['critical', 'partial', 'poor', 'average', 'bottomGood', 'emergencies', 'minor', 'special']);
 const BANDS: RatingBand[] = ['Poor', 'Average', 'Good', 'Excellent'];
@@ -294,10 +295,11 @@ export function SettingsEditor({
   const shortlistedSibTotal = withSiblings.reduce((t, r) => t + sibCost(r), 0);
   // W118: the budget cut, once implemented, greys the Main Stream and sibling tables.
   const cutDone = !!result?.cut?.applied && result.cut.units.length > 0;
+  const cutCount = (role: 'primary' | 'sibling') => (result?.cut?.units ?? []).reduce((n, u) => n + u.campuses.filter((c) => c.role === role).length, 0);
   const cutBadge = cutDone ? (
     <span className="rounded-full bg-ink/80 px-2.5 py-0.5 text-[12px] font-semibold text-white" data-testid="cut-implemented">
-      Budget cut implemented: {int(result!.cut!.units.length)} campuses
-      {result!.cut!.units.some((u) => u.siblings.length) ? ` + ${int(result!.cut!.units.reduce((n, u) => n + u.siblings.length, 0))} siblings` : ""} out (Rs {rs(result!.cut!.achieved)}M)
+      Budget cut implemented: {int(cutCount("primary"))} Main Stream campuses
+      {cutCount("sibling") ? ` + ${int(cutCount("sibling"))} siblings` : ""} out (Rs {rs(result!.cut!.achieved)}M)
     </span>
   ) : null;
   const hostName = new Map(campuses.map((c) => [c.campusId, c.name]));
@@ -415,7 +417,7 @@ export function SettingsEditor({
         <label>
           Overall ceiling (Rs M, optional)
           <div className="mt-1">
-            <Num label="Overall ceiling" width="w-28" value={config.ceilingRs} onChange={(v) => onChange({ ...config, ceilingRs: v })} />
+            <Num label="Overall ceiling" width="w-28" value={config.ceilingRs} onChange={(v) => onChange({ ...config, ceilingRs: v, ...(config.budgetCutMode === 'ceiling' ? { budgetCutApplied: false } : {}) })} />
           </div>
         </label>
         <label>
@@ -424,12 +426,28 @@ export function SettingsEditor({
             <Num label="Last year's total" width="w-28" value={config.lastYearTotal} onChange={(v) => onChange({ ...config, lastYearTotal: v })} />
           </div>
         </label>
-        <label>
-          Budget cut required (Rs M)
-          <div className="mt-1">
-            <Num label="Budget cut required" width="w-28" placeholder="none" value={config.budgetCut} onChange={(v) => onChange({ ...config, budgetCut: v, budgetCutApplied: false })} />
+        {/* W120: cut a set amount, or down to the overall ceiling. */}
+        <div>
+          Budget cut
+          <div className="mt-1 flex items-center gap-2">
+            <select
+              className="cell"
+              aria-label="Cut by"
+              value={config.budgetCutMode ?? 'amount'}
+              onChange={(e) => onChange({ ...config, budgetCutMode: e.target.value as 'amount' | 'ceiling', budgetCutApplied: false })}
+            >
+              <option value="amount">Amount required (Rs M)</option>
+              <option value="ceiling">Down to the overall ceiling</option>
+            </select>
+            {config.budgetCutMode === 'ceiling' ? (
+              <span className="text-ink-soft" data-testid="cut-by-ceiling">
+                {!config.ceilingRs ? <span className="text-warn">Set the overall ceiling</span> : result?.cut ? <>Rs {rs(result.cut.target)}M over the ceiling</> : <>Within the ceiling: nothing to cut</>}
+              </span>
+            ) : (
+              <Num label="Budget cut required" width="w-28" placeholder="none" value={config.budgetCut} onChange={(v) => onChange({ ...config, budgetCut: v, budgetCutApplied: false })} />
+            )}
           </div>
-        </label>
+        </div>
         <p className="basis-full text-ink-soft">
           Rate per campus = last year&apos;s actual cost per campus × (1 + inflation). E-compound siblings are costed at their host category&apos;s rate and count against its cap. Unsafe categories are never trimmed by a cap.
         </p>
@@ -729,73 +747,8 @@ export function SettingsEditor({
         </table>
       </section>
 
-      {/* W103: the campuses the budget cut took out (trade-offs), each with the siblings that went with it. */}
-      {result?.cut ? (
-        <section id="set-cut" className="card p-4 overflow-x-auto scroll-mt-32" data-testid="budget-cut">
-          <div className="mb-1 flex flex-wrap items-center gap-3">
-            <h2 className="font-semibold text-brand-deep">Budget cut: trade-off campuses</h2>
-            {cutBadge ?? (
-              <span className="rounded-full bg-amber-tint px-2.5 py-0.5 text-[12px] font-semibold text-amber">Proposed, not implemented</span>
-            )}
-            <div className="flex-1" />
-            {/* W118: implementing takes these campuses out of Main Stream and the sibling table; reverting puts them back. */}
-            <button
-              type="button"
-              className={`btn ${cutDone ? "" : "btn-primary"}`}
-              disabled={!result.cut.units.length}
-              onClick={() => onChange({ ...config, budgetCutApplied: !cutDone })}
-              data-testid="cut-toggle"
-            >
-              {cutDone ? "Revert budget cut" : "Implement budget cut"}
-            </button>
-          </div>
-          <p className="text-ink-soft mb-2">
-            Cut asked for <b>Rs {rs(result.cut.target)}M</b>; {cutDone ? "cut made" : "cut proposed"} <b>Rs {rs(result.cut.achieved)}M</b> ({int(result.cut.units.length)} {result.cut.units.length === 1 ? 'campus' : 'campuses'}
-            {result.cut.units.some((u) => u.siblings.length) ? ` + ${int(result.cut.units.reduce((n, u) => n + u.siblings.length, 0))} siblings` : ''}), whole campuses only. Taken from Main Stream: every
-            Good campus first, then Average, then Poor, highest MQI first within each, each with its e-compound siblings; the Unsafe categories are never cut.
-            {cutDone ? " Implemented: these campuses are out of Main Stream and the sibling table." : " Not implemented yet: Main Stream, the siblings and the totals still include them."}
-          </p>
-          {result.cut.short ? (
-            <p className="mb-2 rounded-lg bg-warn-tint p-2 text-[13px] text-warn" role="alert">
-              Every Main Stream campus outside the Unsafe categories {cutDone ? "has been" : "would be"} taken and the cut is still Rs {rs(result.cut.target - result.cut.achieved)}M short.
-            </p>
-          ) : null}
-          <table className="tbl">
-            <thead>
-              <tr>
-                <th className="num">#</th>
-                <th>Category</th>
-                <th>Campus</th>
-                <th>Campus ID</th>
-                <th className="num">MQI</th>
-                <th>Band</th>
-                <th>Region</th>
-                <th>Siblings taken out with it</th>
-                <th className="num">Saved (Rs M)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {result.cut.units.map((u, i) => (
-                <tr key={u.campusId}>
-                  <td className="num text-ink-faint">{i + 1}</td>
-                  <td>{u.categoryName}</td>
-                  <td className="font-semibold">{u.name}</td>
-                  <td>{u.campusId}</td>
-                  <td className="num">{score(u.score)}</td>
-                  <td>{u.band}</td>
-                  <td>{u.region}</td>
-                  <td>{u.siblings.map((x) => `${x.name} (${x.band})`).join(', ')}</td>
-                  <td className="num">{rs(u.cost)}</td>
-                </tr>
-              ))}
-              <tr className="font-semibold bg-surface/60">
-                <td colSpan={8}>Total cut</td>
-                <td className="num">{rs(result.cut.achieved)}</td>
-              </tr>
-            </tbody>
-          </table>
-        </section>
-      ) : null}
+      {/* W103/W120: the campuses the budget cut takes out, by Main Stream / sibling and MQI band. */}
+      {result?.cut ? <BudgetCutSection cut={result.cut} done={cutDone} badge={cutBadge} onToggle={() => onChange({ ...config, budgetCutApplied: !cutDone })} /> : null}
     </div>
     </div>
   );

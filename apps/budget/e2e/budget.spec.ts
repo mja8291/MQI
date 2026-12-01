@@ -70,6 +70,17 @@ test('R&M Budget: import, cycle, two scenarios, compare and the budget book in t
   if (shot) await page.screenshot({ path: `${shot}-menu-closed.png` });
   await menu.getByRole('button', { name: 'Show the section menu' }).click();
   await expect(menu.getByRole('link', { name: 'Main Stream' })).toBeVisible();
+  // W120: the cut by an amount or down to the ceiling; its lines by Main Stream / sibling and band.
+  await page.getByLabel('Cut by').selectOption('ceiling');
+  await expect(page.getByTestId('cut-by-ceiling')).toHaveText('Set the overall ceiling');
+  await page.getByLabel('Overall ceiling').fill('4');
+  await expect(page.getByTestId('cut-by-ceiling')).toHaveText('Rs 1.00M over the ceiling');
+  const cutSummary = page.getByTestId('cut-summary');
+  await expect(cutSummary.getByText('Main Stream campuses — by MQI band')).toBeVisible();
+  await expect(cutSummary.getByText('Sibling campuses — by their own MQI band')).toBeVisible();
+  await expect(page.getByTestId('cut-toggle')).toBeDisabled(); // nothing in Main Stream to cut in this data
+  await page.getByRole('button', { name: 'Discard changes' }).click();
+  await expect(page.getByTestId('budget-cut')).toHaveCount(0);
   await page.getByRole('tab', { name: 'Dashboard' }).click();
   if (shot) {
     await page.getByRole('tab', { name: 'Settings' }).click();

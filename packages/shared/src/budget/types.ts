@@ -111,6 +111,8 @@ export interface ScenarioConfig {
   budgetCut?: number | null;
   /** W118: the cut is taken out of the categories only when implemented; unset (saved before W118) = implemented. */
   budgetCutApplied?: boolean;
+  /** W120: 'amount' (default) = cut the figure entered; 'ceiling' = cut what the budget is over the overall ceiling. */
+  budgetCutMode?: 'amount' | 'ceiling';
   /** W92, retired in W116: no longer costed; kept so saved scenarios still load. */
   rmPlanSiblings?: {
     otherLastYearRate?: number | null;
@@ -191,6 +193,8 @@ export interface CutUnit {
   siblings: { campusId: string; name: string; band: string }[];
   /** Rs M saved: the campus and its siblings. */
   cost: number;
+  /** W120: each campus taken out (the main one and its siblings): Main Stream (primary) or sibling, its band and saving. */
+  campuses: { campusId: string; name: string; band: string; score: number | null; region: string; role: 'primary' | 'sibling'; cost: number }[];
 }
 
 export interface BudgetCut {
@@ -205,6 +209,8 @@ export interface BudgetCut {
   short: boolean;
   /** W118: false = worked out only (a proposal); the categories and totals are untouched. */
   applied: boolean;
+  /** W120: the amount entered, or down to the ceiling. */
+  mode?: 'amount' | 'ceiling';
 }
 
 export interface RegionLine {

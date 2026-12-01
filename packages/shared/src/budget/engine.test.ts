@@ -55,6 +55,27 @@ describe('budgetEngine', () => {
     expect(runBudget(list, config(cats, { budgetCut: 5.5 })).cut!.units.map((u) => u.campusId)).toEqual(['G1', 'G2', 'A1']);
   });
 
+  it('W120: cut by the ceiling takes what the budget is over it; each campus of a cut unit is listed with its role and saving', () => {
+    const p1 = campus({ campusId: 'P1', score: 40 });
+    const a1 = campus({ campusId: 'A1', score: 60, eCompoundNo: 'E' });
+    const a1sib = campus({ campusId: 'A1S', score: 90, eCompoundNo: 'E' });
+    const list = [p1, a1, a1sib];
+    const cats = [POOR, AVG]; // 2 + 1.5 + 1.5 = 5
+    const r = runBudget(list, config(cats, { ceilingRs: 3.5, budgetCutMode: 'ceiling', budgetCutApplied: true }));
+    expect(r.cut!.mode).toBe('ceiling');
+    expect(r.cut!.target).toBeCloseTo(1.5);
+    expect(r.cut!.units.map((u) => u.campusId)).toEqual(['A1']); // 3.0 saved: closer to 1.5 than 0
+    expect(r.cut!.units[0]!.campuses.map((c) => [c.campusId, c.role, c.band, c.cost])).toEqual([
+      ['A1', 'primary', 'Average', 1.5],
+      ['A1S', 'sibling', 'Excellent', 1.5],
+    ]);
+    expect(r.total).toBeCloseTo(2);
+    // Under the ceiling: nothing to cut.
+    expect(runBudget(list, config(cats, { ceilingRs: 10, budgetCutMode: 'ceiling' })).cut).toBeUndefined();
+    // Amount mode ignores the ceiling.
+    expect(runBudget(list, config(cats, { ceilingRs: 3.5, budgetCut: 2 })).cut!.target).toBe(2);
+  });
+
   it('W103: budget cut takes the bottom category first, highest MQI first, with its siblings; closest to the target; Unsafe never cut', () => {
     const crit = campus({ campusId: 'U1', score: 30, unsafe: 'critical' });
     const p1 = campus({ campusId: 'P1', score: 35 });

@@ -239,7 +239,12 @@ export function runBudget(campuses: readonly BudgetCampus[], config: ScenarioCon
   // W103: the budget cut takes whole campuses (with their siblings) out, bottom category first.
   // W118: the cut is worked out always, but campuses leave the categories only once it is implemented
   // (a scenario saved before W118 has no flag: its cut stays implemented).
-  const cut = applyBudgetCut(results, config.budgetCut ?? 0, config.budgetCutApplied ?? true);
+  // W120: the cut is the amount entered, or (cut by the ceiling) whatever the budget is over the ceiling.
+  const beforeCut = results.reduce((t, r) => t + r.budget, 0);
+  const byCeiling = config.budgetCutMode === 'ceiling';
+  const cutTarget = byCeiling ? (config.ceilingRs ? Math.max(0, beforeCut - config.ceilingRs) : 0) : (config.budgetCut ?? 0);
+  const cut = applyBudgetCut(results, cutTarget, config.budgetCutApplied ?? true);
+  if (cut) cut.mode = byCeiling ? 'ceiling' : 'amount';
   if (cut?.short) warnings.push(`Budget cut: only Rs ${cut.achieved.toFixed(2)}M of Rs ${cut.target.toFixed(2)}M could be cut without touching the Unsafe categories.`);
 
   // W116: R&M Plan siblings in no category (W92) are no longer costed: only the siblings of shortlisted
@@ -368,6 +373,8 @@ export function applyBudgetCut(results: CategoryResult[], target: number, apply 
       score: main.campus.score,
       band: main.campus.band ?? 'No survey',
       siblings: unit.filter((p) => p !== main).map((p) => ({ campusId: p.campus.campusId, name: p.campus.name, band: p.campus.band ?? 'No survey' })),
+      // W120: every campus of the unit, main stream or sibling, with what it saves.
+      campuses: unit.map((p) => ({ campusId: p.campus.campusId, name: p.campus.name, band: p.campus.band ?? 'No survey', score: p.campus.score, region: p.campus.region, role: p.role, cost: p.rate })),
       cost: unit.reduce((t, p) => t + p.rate, 0),
     };
   });
