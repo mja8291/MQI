@@ -5,6 +5,7 @@ import type { CompareRow } from '@mqi/shared';
 import { useCycleCampuses, useData } from '../lib/data';
 import { int, rs } from '../lib/format';
 import { ExportButtons } from '../components/ExportButtons';
+import { ControlPanel } from '../components/odoo';
 
 export function ComparePage() {
   const { cycleId } = useParams();
@@ -22,21 +23,10 @@ export function ComparePage() {
   if (!cycle) return <p>Cycle not found.</p>;
   return (
     <div className="space-y-4">
-      <div className="text-[13px] text-ink-soft">
-        <Link to="/" className="underline">
-          Cycles
-        </Link>{' '}
-        ›{' '}
-        <Link to={`/cycle/${cycle.id}`} className="underline">
-          {cycle.name}
-        </Link>{' '}
-        › Compare
-      </div>
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold text-brand-deep">Compare scenarios</h1>
-        <div className="flex-1" />
-        {campuses.data && scenarios.length ? <ExportButtons cycle={cycle} scenarios={scenarios} campuses={campuses.data} zones={state.regionZones} /> : null}
-      </div>
+      <ControlPanel
+        crumbs={[{ label: 'Cycles', to: '/' }, { label: cycle.name, to: `/cycle/${cycle.id}` }, { label: 'Compare scenarios' }]}
+        views={campuses.data && scenarios.length ? <ExportButtons cycle={cycle} scenarios={scenarios} campuses={campuses.data} zones={state.regionZones} /> : null}
+      />
       {!cmp ? (
         <p className="text-ink-soft">{campuses.error || 'Loading…'}</p>
       ) : (

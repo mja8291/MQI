@@ -5,6 +5,8 @@ import type { PlacedCampus } from '@mqi/shared';
 import { useCycleCampuses, useData } from '../lib/data';
 import { int, rs, score } from '../lib/format';
 import { CapBadge } from '../components/CapBadge';
+import { ControlPanel, ProgressBar, StatButton } from '../components/odoo';
+import { Building2, CircleDashed, Hourglass, School, Search, Tag, Wallet } from 'lucide-react';
 
 export function CategoryPage() {
   const { scenarioId, categoryId } = useParams();
@@ -26,44 +28,44 @@ export function CategoryPage() {
 
   return (
     <div className="space-y-4">
-      <div className="text-[13px] text-ink-soft">
-        <Link to="/" className="underline">
-          Cycles
-        </Link>{' '}
-        ›{' '}
-        <Link to={`/cycle/${cycle.id}`} className="underline">
-          {cycle.name}
-        </Link>{' '}
-        ›{' '}
-        <Link to={`/scenario/${scenario.id}`} className="underline">
-          {scenario.name}
-        </Link>{' '}
-        › {c.category.name}
+      {/* W117: Odoo-style control panel and stat buttons. */}
+      <ControlPanel
+        crumbs={[{ label: 'Cycles', to: '/' }, { label: cycle.name, to: `/cycle/${cycle.id}` }, { label: scenario.name, to: `/scenario/${scenario.id}` }, { label: c.category.name }]}
+        status={<span className="inline-block h-3 w-3 rounded-full" style={{ background: c.category.colour ?? '#999' }} aria-hidden />}
+        views={
+          <label className="relative inline-flex items-center">
+            <Search size={15} className="pointer-events-none absolute left-2.5 text-ink-faint" aria-hidden />
+            <input className="cell w-72 py-1.5 pl-8" placeholder="Search campus, region, e-compound" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search campuses" />
+          </label>
+        }
+      />
+      <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-6">
+        <StatButton icon={<School size={18} />} value={int(c.primaries)} label="Campuses" />
+        <StatButton icon={<Building2 size={18} />} value={int(c.siblings)} label="Siblings" />
+        <StatButton icon={<CircleDashed size={18} />} value={int(c.tbd)} label="TBD" />
+        <StatButton icon={<Tag size={18} />} value={rs(c.rate)} label="Rate (Rs M)" />
+        <StatButton icon={<Wallet size={18} />} value={rs(c.budget)} label="Budget (Rs M)" />
+        <StatButton icon={<Hourglass size={18} />} value={int(c.waitlist.length)} label="On the waitlist" tone={c.waitlist.length ? 'amber' : 'muted'} onClick={c.waitlist.length ? () => document.querySelector('[data-testid="cutoff"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) : undefined} />
       </div>
-      <div className="card p-4 flex flex-wrap gap-6 items-center text-[13px]">
-        <h1 className="text-xl font-semibold text-brand-deep">
-          <span className="inline-block h-3 w-3 rounded-full mr-2" style={{ background: c.category.colour ?? '#999' }} />
-          {c.category.name}
-        </h1>
-        <span>
-          <b>{int(c.primaries)}</b> campuses
-        </span>
-        <span>
-          <b>{int(c.siblings)}</b> siblings
-        </span>
-        <span>
-          <b>{int(c.tbd)}</b> TBD
-        </span>
-        <span>
-          Rate <b>Rs {rs(c.rate)}M</b>
-        </span>
-        <span>
-          Budget <b>Rs {rs(c.budget)}M</b>
-        </span>
-        <CapBadge status={c.capStatus} category={c.category} />
-        <div className="flex-1" />
-        <input className="cell w-64" placeholder="Search campus, region, e-compound" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search campuses" />
-      </div>
+      {c.capStatus !== 'none' ? (
+        <div className="card flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 text-[13px]">
+          <CapBadge status={c.capStatus} category={c.category} />
+          {c.category.capCount != null ? (
+            <div className="flex min-w-60 flex-1 items-center gap-2">
+              <span className="w-16 text-ink-soft">Projects</span>
+              <div className="flex-1"><ProgressBar value={c.selected.length + c.tbd} max={c.category.capCount} label="Cap: projects" /></div>
+              <span className="tabular-nums">{int(c.selected.length + c.tbd)} / {int(c.category.capCount)}</span>
+            </div>
+          ) : null}
+          {c.category.capRs != null ? (
+            <div className="flex min-w-60 flex-1 items-center gap-2">
+              <span className="w-16 text-ink-soft">Rs M</span>
+              <div className="flex-1"><ProgressBar value={c.budget} max={c.category.capRs} label="Cap: Rs" /></div>
+              <span className="tabular-nums">{rs(c.budget)} / {rs(c.category.capRs)}</span>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       {c.warnings.length ? (
         <p className="rounded-lg bg-warn-tint p-3 text-[13px] text-warn" role="alert">
           {c.warnings.join(' ')}

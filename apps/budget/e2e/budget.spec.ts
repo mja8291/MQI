@@ -39,6 +39,37 @@ test('R&M Budget: import, cycle, two scenarios, compare and the budget book in t
   await expect(page.getByTestId('total')).toHaveText('5.00');
   const scenarioUrl = page.url();
 
+  // W117: Odoo-style views of the categories (list, cards, chart) and zones folding to their totals.
+  const shot = process.env.W117_SHOT;
+  if (shot) await page.screenshot({ path: `${shot}-dashboard.png`, fullPage: true });
+  const catView = page.getByRole('group', { name: 'Category view' });
+  await catView.getByRole('button', { name: 'Cards' }).click();
+  await expect(page.getByTestId('category-cards').getByRole('article', { name: 'Critically unsafe' })).toBeVisible();
+  if (shot) await page.screenshot({ path: `${shot}-cards.png`, fullPage: true });
+  await catView.getByRole('button', { name: 'Chart' }).click();
+  await expect(page.getByTestId('category-chart')).toBeVisible();
+  if (shot) await page.screenshot({ path: `${shot}-chart.png`, fullPage: true });
+  await catView.getByRole('button', { name: 'List' }).click();
+  await expect(page.getByTestId('category-table')).toBeVisible();
+  // Lines without a zone (here only the anticipated categories) stand alone; zones get a fold button.
+  const regions = page.getByTestId('region-table');
+  await expect(regions.getByRole('row', { name: /Anticipated \(no region\)/ })).toBeVisible();
+  const collapse = page.getByRole('button', { name: 'Collapse all' });
+  if (await collapse.isVisible()) {
+    const rowsBefore = await regions.locator('tbody tr').count();
+    await collapse.click();
+    await expect.poll(() => regions.locator('tbody tr').count()).toBeLessThan(rowsBefore);
+    await page.getByRole('button', { name: 'Expand all' }).click();
+    await expect(regions.locator('tbody tr')).toHaveCount(rowsBefore);
+  }
+  if (shot) {
+    await page.getByRole('tab', { name: 'Settings' }).click();
+    await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: 'Sibling campuses' }).click();
+    await page.waitForTimeout(800);
+    await page.screenshot({ path: `${shot}-settings.png` });
+    await page.getByRole('tab', { name: 'Dashboard' }).click();
+  }
+
   // Scenario B: a clone of A (found by its address, not its position: a retry may find earlier
   // scenarios on the same dev server) with a different emergency count.
   const sourcePath = new URL(scenarioUrl).pathname;

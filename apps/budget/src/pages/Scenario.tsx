@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
+import { ClipboardList, LayoutDashboard, Settings2 } from 'lucide-react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { listAssumptions, runBudget } from '@mqi/shared';
-import type { AssumptionMeta, BudgetResult, Scenario, ScenarioConfig } from '@mqi/shared';
+import type { AssumptionMeta, Scenario, ScenarioConfig } from '@mqi/shared';
 import { api, errorText } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useCycleCampuses, useData } from '../lib/data';
-import { dateTime, int, rs, signed } from '../lib/format';
+import { dateTime } from '../lib/format';
 import { SettingsEditor } from '../components/SettingsEditor';
-import { CAP_LABEL, CapBadge } from '../components/CapBadge';
-import { BandBreakdown } from '../components/BandBreakdown';
 import { ExportButtons } from '../components/ExportButtons';
+import { ControlPanel, ViewSwitcher } from '../components/odoo';
+import { Dashboard } from '../components/Dashboard';
 
 type Tab = 'dashboard' | 'settings' | 'assumptions';
 
@@ -69,41 +70,51 @@ export function ScenarioPage() {
   };
   const setTab = (t: Tab) => setParams(t === 'dashboard' ? {} : { tab: t }, { replace: true });
 
+  // W117: Odoo-style control panel: breadcrumbs (the scenario is the title), record buttons, views.
   return (
     <div className="space-y-4">
-      <div className="text-[13px] text-ink-soft">
-        <Link to="/" className="underline">
-          Cycles
-        </Link>{' '}
-        ›{' '}
-        <Link to={`/cycle/${cycle.id}`} className="underline">
-          {cycle.name}
-        </Link>{' '}
-        › {scenario.name}
-      </div>
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold text-brand-deep">{scenario.name}</h1>
-        <div role="tablist" className="flex gap-1 rounded-lg bg-border/60 p-1 text-[13px]">
-          {(['dashboard', 'settings', 'assumptions'] as Tab[]).map((t) => (
-            <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`rounded-md px-3 py-1 font-semibold ${tab === t ? 'bg-white text-brand-deep shadow-sm' : 'text-ink-soft'}`}>
-              {t === 'dashboard' ? 'Dashboard' : t === 'settings' ? 'Settings' : 'Assumption register'}
+      <ControlPanel
+        crumbs={[{ label: 'Cycles', to: '/' }, { label: cycle.name, to: `/cycle/${cycle.id}` }, { label: scenario.name }]}
+        status={
+          dirty ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-tint px-2.5 py-0.5 text-[12px] font-semibold text-amber">
+              <span className="h-2 w-2 rounded-full bg-amber" aria-hidden /> Unsaved changes
+            </span>
+          ) : null
+        }
+        views={
+          <ViewSwitcher<Tab>
+            asTabs
+            label="Scenario views"
+            value={tab}
+            onChange={setTab}
+            options={[
+              { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard size={15} aria-hidden /> },
+              { id: 'settings', label: 'Settings', icon: <Settings2 size={15} aria-hidden /> },
+              { id: 'assumptions', label: 'Assumption register', icon: <ClipboardList size={15} aria-hidden /> },
+            ]}
+          />
+        }
+        actions={
+          <>
+            <button type="button" className="btn btn-primary" disabled={!dirty || saving} onClick={save}>
+              {saving ? 'Saving…' : 'Save'}
             </button>
-          ))}
-        </div>
-        <div className="flex-1" />
-        {dirty ? <span className="text-[12.5px] font-semibold text-amber">Unsaved changes</span> : null}
-        {msg ? <span className={`text-[12.5px] ${msg === 'Saved.' ? 'text-brand' : 'text-warn'}`} role="status">{msg}</span> : null}
-        <button type="button" className="btn" disabled={!dirty} onClick={() => setEdit(null)}>
-          Undo changes
-        </button>
-        <button type="button" className="btn btn-primary" disabled={!dirty || saving} onClick={save}>
-          {saving ? 'Saving…' : 'Save'}
-        </button>
-        {campuses.data ? <ExportButtons cycle={cycle} scenarios={[{ ...scenario, config: draft }]} campuses={campuses.data} zones={state.regionZones} /> : null}
-      </div>
-      <p className="text-[12px] text-ink-faint">
-        Last saved {dateTime(scenario.updatedAt ?? '')} {scenario.updatedBy ? `by ${scenario.updatedBy}` : ''}. Figures update as you edit; Save keeps them.
-      </p>
+            <button type="button" className="btn" disabled={!dirty} onClick={() => setEdit(null)}>
+              Discard changes
+            </button>
+            {msg ? (
+              <span className={`text-[12.5px] ${msg === 'Saved.' ? 'text-brand' : 'text-warn'}`} role="status">
+                {msg}
+              </span>
+            ) : null}
+            <span className="text-[12px] text-ink-faint">
+              Last saved {dateTime(scenario.updatedAt ?? '')} {scenario.updatedBy ? `by ${scenario.updatedBy}` : ''}. Figures update as you edit; Save keeps them.
+            </span>
+          </>
+        }
+        extra={campuses.data ? <ExportButtons cycle={cycle} scenarios={[{ ...scenario, config: draft }]} campuses={campuses.data} zones={state.regionZones} /> : null}
+      />
       {campuses.error ? <p className="text-warn" role="alert">{campuses.error}</p> : null}
       {tab === 'settings' ? (
         <SettingsEditor
@@ -119,163 +130,10 @@ export function ScenarioPage() {
       ) : tab === 'assumptions' ? (
         <Assumptions config={draft} onChange={setDraft} />
       ) : result ? (
-        <Dashboard scenario={scenario} result={result} />
+        <Dashboard scenario={scenario} result={result} onSettings={() => setTab('settings')} />
       ) : (
         <p className="text-ink-soft">Loading campuses…</p>
       )}
-    </div>
-  );
-}
-
-function Dashboard({ scenario, result }: { scenario: Scenario; result: BudgetResult }) {
-  const selected = result.categories.reduce((n, c) => n + c.selected.length, 0);
-  const waiting = result.categories.reduce((n, c) => n + c.waitlist.length, 0);
-  const last = result.lastYearTotal;
-  return (
-    <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Card label="Total budget (Rs M)" value={rs(result.total)} testId="total" sub={result.cut ? `After a cut of Rs ${rs(result.cut.achieved)}M (${int(result.cut.units.length)} campuses; see Settings)` : undefined} />
-        <Card label={last ? `vs last year (Rs ${rs(last)}M)` : 'vs last year'} value={last ? signed(result.total - last) : '–'} />
-        <Card label="Campuses selected (incl. siblings)" value={int(selected)} sub={waiting ? `${int(waiting)} on waitlists` : undefined} />
-        <Card
-          label="Overall ceiling"
-          value={result.ceiling ? (result.ceiling.overrun > 0 ? `Over by ${rs(result.ceiling.overrun)}` : 'Within') : 'Not set'}
-          warn={!!result.ceiling && result.ceiling.overrun > 0}
-          sub={result.ceiling ? `Ceiling Rs ${rs(result.ceiling.ceilingRs)}M` : undefined}
-        />
-      </div>
-      {result.warnings.length ? (
-        <ul className="rounded-xl border border-warn bg-warn-tint p-3 text-[13px] text-warn list-disc pl-6" role="alert">
-          {result.warnings.map((w) => (
-            <li key={w}>{w}</li>
-          ))}
-        </ul>
-      ) : null}
-      <section className="card p-4 overflow-x-auto">
-        <h2 className="font-semibold text-brand-deep mb-2">Categories</h2>
-        <table className="tbl" data-testid="category-table">
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>Category</th>
-              <th className="num">Campuses</th>
-              <th className="num">Siblings</th>
-              <th className="num">TBD</th>
-              <th className="num">Rate (Rs M)</th>
-              <th className="num">Budget (Rs M)</th>
-              <th>Cap</th>
-              <th className="num">Waitlist</th>
-            </tr>
-          </thead>
-          <tbody>
-            {result.categories.map((c) => (
-              <tr key={c.category.id}>
-                <td className="text-ink-faint">{c.precedence ?? ''}</td>
-                <td>
-                  <span className="inline-block h-2.5 w-2.5 rounded-full mr-2 align-middle" style={{ background: c.category.colour ?? '#999' }} />
-                  {c.category.kind === 'campus' ? (
-                    <Link to={`/scenario/${scenario.id}/category/${c.category.id}`} className="text-brand underline font-semibold">
-                      {c.category.name}
-                    </Link>
-                  ) : (
-                    <span className="font-semibold">{c.category.name}</span>
-                  )}
-                  <BandBreakdown result={c} />
-                </td>
-                <td className="num">{c.category.kind === 'campus' ? int(c.primaries) : c.category.lumpSum != null ? 'Lump sum' : int(c.anticipatedCount)}</td>
-                <td className="num">{c.category.kind === 'campus' ? int(c.siblings) : ''}</td>
-                <td className="num">{c.category.kind === 'campus' ? int(c.tbd) : ''}</td>
-                <td className="num">{c.category.kind === 'anticipated' && c.category.lumpSum != null ? '' : c.category.lastYearRate === null ? <span className="text-warn">not set</span> : rs(c.rate)}</td>
-                <td className="num font-semibold">{rs(c.budget)}</td>
-                <td>
-                  <CapBadge status={c.capStatus} category={c.category} />
-                </td>
-                <td className="num">{c.waitlist.length ? int(c.waitlist.length) : ''}</td>
-              </tr>
-            ))}
-            <tr className="font-semibold">
-              <td />
-              <td>Total</td>
-              <td className="num">{int(result.categories.reduce((n, c) => n + c.primaries, 0))}</td>
-              <td className="num">{int(result.categories.reduce((n, c) => n + c.siblings, 0))}</td>
-              <td className="num">{int(result.categories.reduce((n, c) => n + c.tbd, 0))}</td>
-              <td />
-              <td className="num">{rs(result.total)}</td>
-              <td />
-              <td />
-            </tr>
-          </tbody>
-        </table>
-        {result.unplaced ? <p className="mt-2 text-[12px] text-ink-soft">{int(result.unplaced)} surveyed campuses are in no category (e.g. Excellent, or Good beyond the bottom N).</p> : null}
-        <p className="mt-1 text-[12px] text-ink-faint">Cap status: {Object.values(CAP_LABEL).map((v) => `${v.label} = ${v.hint}`).filter((_, i) => i > 0).join('; ')}.</p>
-      </section>
-      <div className="grid gap-4 lg:grid-cols-2">
-        <section className="card p-4 overflow-x-auto">
-          <h2 className="font-semibold text-brand-deep mb-2">By region</h2>
-          <table className="tbl" data-testid="region-table">
-            <thead>
-              <tr>
-                <th>Region</th>
-                <th>Zone</th>
-                <th className="num">Campuses</th>
-                <th className="num">TBD</th>
-                <th className="num">Budget (Rs M)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {result.regions.map((r) => (
-                <tr key={r.region}>
-                  <td>{r.region}</td>
-                  <td className="text-ink-soft">{r.zone}</td>
-                  <td className="num">{r.campuses ? int(r.campuses) : ''}</td>
-                  <td className="num">{r.tbd ? int(r.tbd) : ''}</td>
-                  <td className="num">{rs(r.budget)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-        <section className="card p-4 overflow-x-auto">
-          <h2 className="font-semibold text-brand-deep mb-2">By zone</h2>
-          <table className="tbl">
-            <thead>
-              <tr>
-                <th>Zone</th>
-                <th className="num">Campuses</th>
-                <th className="num">TBD</th>
-                <th className="num">Budget (Rs M)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {result.zones.map((z) => (
-                <tr key={z.zone}>
-                  <td>{z.zone}</td>
-                  <td className="num">{z.campuses ? int(z.campuses) : ''}</td>
-                  <td className="num">{z.tbd ? int(z.tbd) : ''}</td>
-                  <td className="num">{rs(z.budget)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {result.ceiling && result.ceiling.overrun > 0 ? (
-            <p className="mt-3 text-[13px] text-warn">
-              Over the ceiling by Rs {rs(result.ceiling.overrun)}M. Nothing is trimmed automatically: lower caps or rates in Settings.
-            </p>
-          ) : null}
-        </section>
-      </div>
-    </div>
-  );
-}
-
-function Card({ label, value, sub, warn, testId }: { label: string; value: string; sub?: string; warn?: boolean; testId?: string }) {
-  return (
-    <div className={`card p-4 ${warn ? 'border-warn bg-warn-tint' : ''}`}>
-      <div className={`text-[22px] font-semibold ${warn ? 'text-warn' : 'text-brand-deep'}`} data-testid={testId}>
-        {value}
-      </div>
-      <div className="text-[12.5px] text-ink-soft">{label}</div>
-      {sub ? <div className="text-[12px] text-ink-faint">{sub}</div> : null}
     </div>
   );
 }

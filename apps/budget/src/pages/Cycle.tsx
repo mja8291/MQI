@@ -6,6 +6,7 @@ import { api, errorText } from '../lib/api';
 import { useCycleCampuses, useData } from '../lib/data';
 import { dateTime, int, rs } from '../lib/format';
 import { ExportButtons } from '../components/ExportButtons';
+import { ControlPanel } from '../components/odoo';
 
 export function CyclePage() {
   const { cycleId } = useParams();
@@ -62,12 +63,7 @@ export function CyclePage() {
 
   return (
     <div className="space-y-5">
-      <div className="text-[13px] text-ink-soft">
-        <Link to="/" className="underline">
-          Cycles
-        </Link>{' '}
-        › {cycle.name}
-      </div>
+      <ControlPanel crumbs={[{ label: 'Cycles', to: '/' }, { label: cycle.name }]} />
       <section className="card p-5">
         <h1 className="text-lg font-semibold text-brand-deep">{cycle.name}</h1>
         <p className="text-[13px] text-ink-soft">

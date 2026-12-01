@@ -4,6 +4,7 @@ import type { BudgetCampus, BudgetCategory, BudgetResult, CategoryResult, Catego
 import { dateTime, int, rs, score } from '../lib/format';
 import { CapBadge } from './CapBadge';
 import { BandBreakdown } from './BandBreakdown';
+import { SectionMenu } from './odoo';
 
 const SEEDED = new Set(['critical', 'partial', 'poor', 'average', 'bottomGood', 'emergencies', 'minor', 'special']);
 const BANDS: RatingBand[] = ['Poor', 'Average', 'Good', 'Excellent'];
@@ -383,8 +384,20 @@ export function SettingsEditor({
   );
 
   return (
-    <div className="space-y-4 text-[13px]">
-      <section className="card p-4 flex flex-wrap gap-6">
+    // W117: an Odoo-style settings page: a sticky menu of the sections on the left.
+    <div className="grid gap-4 lg:grid-cols-[190px_minmax(0,1fr)]">
+      <SectionMenu
+        sections={[
+          { id: "set-general", label: "General" },
+          { id: "set-campus", label: "Campus categories" },
+          { id: "set-siblings", label: "Sibling campuses" },
+          { id: "set-anticipated", label: "Anticipated" },
+          { id: "set-total", label: "Grand total" },
+          ...(result?.cut ? [{ id: "set-cut", label: "Budget cut" }] : []),
+        ]}
+      />
+    <div className="min-w-0 space-y-4 text-[13px]">
+      <section id="set-general" className="card p-4 flex flex-wrap gap-6 scroll-mt-32">
         <label>
           Inflation (default, %)
           <div className="mt-1">
@@ -414,7 +427,7 @@ export function SettingsEditor({
         </p>
       </section>
 
-      <section className="card p-4 overflow-x-auto">
+      <section id="set-campus" className="card p-4 overflow-x-auto scroll-mt-32">
         <div className="flex flex-wrap items-center gap-3 mb-1">
           <h2 className="font-semibold text-brand-deep">Campus categories (in precedence order)</h2>
           <div className="flex-1" />
@@ -555,7 +568,7 @@ export function SettingsEditor({
         </button>
       </section>
 
-      <section className="card p-4 overflow-x-auto" data-testid="rm-siblings">
+      <section id="set-siblings" className="card p-4 overflow-x-auto scroll-mt-32" data-testid="rm-siblings">
         <h2 className="font-semibold text-brand-deep mb-1">Sibling campuses</h2>
         <p className="text-ink-soft mb-2">
           Siblings of shortlisted campuses: they share an e-compound with a campus in a category above and are shown by their own MQI band. Each sibling is costed at its main campus&apos;s category rate unless you enter a rate for its band (they count against that cap).
@@ -615,7 +628,7 @@ export function SettingsEditor({
         </table>
       </section>
 
-      <section className="card p-4 overflow-x-auto">
+      <section id="set-anticipated" className="card p-4 overflow-x-auto scroll-mt-32">
         <h2 className="font-semibold text-brand-deep mb-1">Anticipated categories (not tied to campuses)</h2>
         <p className="text-ink-soft mb-2">Count × rate, or a lump sum.</p>
         <table className="tbl" data-testid="anticipated-settings">
@@ -675,7 +688,7 @@ export function SettingsEditor({
         </button>
       </section>
 
-      <section className="card p-4" data-testid="grand-total">
+      <section id="set-total" className="card p-4 scroll-mt-32" data-testid="grand-total">
         <table className="tbl max-w-xl">
           <tbody>
             <tr>
@@ -706,7 +719,7 @@ export function SettingsEditor({
 
       {/* W103: the campuses the budget cut took out (trade-offs), each with the siblings that went with it. */}
       {result?.cut ? (
-        <section className="card p-4 overflow-x-auto" data-testid="budget-cut">
+        <section id="set-cut" className="card p-4 overflow-x-auto scroll-mt-32" data-testid="budget-cut">
           <h2 className="font-semibold text-brand-deep mb-1">Budget cut: trade-off campuses</h2>
           <p className="text-ink-soft mb-2">
             Cut asked for <b>Rs {rs(result.cut.target)}M</b>; cut made <b>Rs {rs(result.cut.achieved)}M</b> ({int(result.cut.units.length)} {result.cut.units.length === 1 ? 'campus' : 'campuses'}
@@ -754,6 +767,7 @@ export function SettingsEditor({
           </table>
         </section>
       ) : null}
+    </div>
     </div>
   );
 }
