@@ -109,6 +109,7 @@ export interface ScenarioConfig {
   siblingBandRates?: Record<string, number | null>;
   /** W103: budget cut required (Rs M); campuses are taken out (see BudgetResult.cut). Blank or 0 = no cut. */
   budgetCut?: number | null;
+  /** W92, retired in W116: no longer costed; kept so saved scenarios still load. */
   rmPlanSiblings?: {
     otherLastYearRate?: number | null;
     unknownLastYearRate?: number | null;
@@ -174,8 +175,6 @@ export interface CategoryResult {
   budget: number;
   capStatus: CapStatus;
   warnings: string[];
-  /** W92: a row of the "Sibling R&M Plan campuses" table (not a category of the scenario). */
-  section?: 'rmPlanSibling';
 }
 
 /** W103: one campus taken out by the budget cut, with the siblings that went with it. */

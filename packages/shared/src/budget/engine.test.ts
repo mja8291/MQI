@@ -72,56 +72,17 @@ describe('budgetEngine', () => {
     expect(runBudget([host, sib], config([{ ...POOR, capRs: 3.4 }], { inflationPct: 10, siblingBandRates: { Excellent: 1 } })).categories[0]!.capStatus).toBe('within');
   });
 
-  it('W96: no-category siblings split by MQI band, unknown-MQI siblings by survey plan category; a line rate overrides its group rate', () => {
-    const mk = (id: string, score: number | null, ec: string, extra: Partial<BudgetCampus> = {}) => ({ ...campus({ campusId: id, score, eCompoundNo: ec }), rmPlanned: true, ...extra });
-    const list = [
-      mk('E1', 95, 'A'),
-      mk('G1', 80, 'A'),
-      mk('U1', null, 'A', { planCategory: 'Done without App', planAssessment: 'Unsafe' }),
-      mk('S1', null, 'B', { planCategory: 'Done without App', planAssessment: 'Safe' }),
-      mk('P1', null, 'B', { planCategory: 'PSSP/PSRP Deduction' }),
-      mk('W1', null, 'B', { planCategory: 'Survey with App' }),
-      mk('N1', null, 'B'),
-    ];
-    const r = runBudget(list, config([POOR], { rmPlanSiblings: { otherLastYearRate: 1, unknownLastYearRate: 2, rates: { 'unknown:Done without App (Unsafe)': 5 } } }));
-    const rows = r.categories.filter((c) => c.section === 'rmPlanSibling');
-    expect(rows.map((c) => [c.category.id.replace('rmsib:', ''), ids(c.selected).join(','), c.rate])).toEqual([
-      ['other:Good', 'G1', 1],
-      ['other:Excellent', 'E1', 1],
-      ['unknown:Done without App (Unsafe)', 'U1', 5],
-      ['unknown:Done without App (Safe)', 'S1', 2],
-      ['unknown:PSSP/PSRP Deduction', 'P1', 2],
-      ['unknown:Survey with App (not surveyed in this cycle)', 'W1', 2],
-      ['unknown:Not in the survey plan', 'N1', 2],
-    ]);
-    expect(r.total).toBeCloseTo(1 + 1 + 5 + 2 * 4);
-  });
-
-  it('W92: R&M Plan siblings in no category are costed by their own MQI; others by the entered rates; total includes them', () => {
+  it('W116: R&M Plan siblings in no category are not costed; a shortlisted campus’s siblings still are', () => {
     const host = campus({ campusId: 'H', score: 40, eCompoundNo: 'EC1' }); // Poor: its sibling joins it
     const hostSib = { ...campus({ campusId: 'HS', score: 95, eCompoundNo: 'EC1' }), rmPlanned: true };
-    const exA = campus({ campusId: 'EA', score: 95, eCompoundNo: 'EC2' }); // Excellent, not planned
-    const avgPlanned = { ...campus({ campusId: 'AP', score: 60, eCompoundNo: 'EC2' }), rmPlanned: true }; // removed from Average below
     const exPlanned = { ...campus({ campusId: 'XP', score: 90, eCompoundNo: 'EC3' }), rmPlanned: true };
     const exPartner = campus({ campusId: 'XQ', score: 92, eCompoundNo: 'EC3' });
     const noSurvey = { ...campus({ campusId: 'NS', score: null, eCompoundNo: 'EC3' }), rmPlanned: true };
-    const alone = { ...campus({ campusId: 'AL', score: 91, eCompoundNo: 'EC4' }), rmPlanned: true }; // no sibling: left out
-    const cfg = config([POOR, { ...AVG, excludeIds: ['AP'] }, { id: 'avg2', name: 'Average 2', kind: 'campus', rule: { type: 'band', bands: ['Average'] }, lastYearRate: 1 }], {
-      rmPlanSiblings: { otherLastYearRate: 0.5, unknownLastYearRate: 0.4 },
-    });
-    const r = runBudget([host, hostSib, exA, avgPlanned, exPlanned, exPartner, noSurvey, alone], cfg);
-    const rows = r.categories.filter((c) => c.section === 'rmPlanSibling');
-    const byId = Object.fromEntries(rows.map((c) => [c.category.id, ids(c.selected)]));
-    expect(byId['rmsib:avg2']).toBeUndefined(); // AP is taken by "Average 2" as a normal campus (it was only removed from Average)
-    expect(ids(cat(r, 'avg2').selected)).toEqual(['AP', 'EA']); // with its e-compound sibling
-    expect(byId['rmsib:other:Excellent']).toEqual(['XP']);
-    expect(byId['rmsib:unknown:Not in the survey plan']).toEqual(['NS']);
-    expect(ids(cat(r, 'poor').selected).sort()).toEqual(['H', 'HS']); // a shortlisted campus's sibling stays with it
-    // Rows sit after the campus categories; the total includes them.
-    expect(r.categories.findIndex((c) => c.section) ).toBe(3);
-    expect(r.total).toBeCloseTo(2 * 2 + 2 * 1 + 0.5 + 0.4);
+    const r = runBudget([host, hostSib, exPlanned, exPartner, noSurvey], config([POOR], { rmPlanSiblings: { otherLastYearRate: 0.5, unknownLastYearRate: 0.4 } }));
+    expect(r.categories.map((c) => c.category.id)).toEqual(['poor']);
+    expect(ids(cat(r, 'poor').selected).sort()).toEqual(['H', 'HS']);
+    expect(r.total).toBeCloseTo(2 * 2);
   });
-
   it('W91: blank caps are not applied; a campus removed from a list falls to the next category, an added one goes in, a removed sibling stays out', () => {
     const p1 = campus({ campusId: 'P1', score: 40, eCompoundNo: 'EC9' });
     const sib = campus({ campusId: 'S9', score: 92, eCompoundNo: 'EC9' });

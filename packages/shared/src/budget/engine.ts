@@ -240,10 +240,8 @@ export function runBudget(campuses: readonly BudgetCampus[], config: ScenarioCon
   const cut = applyBudgetCut(results, config.budgetCut ?? 0);
   if (cut?.short) warnings.push(`Budget cut: only Rs ${cut.achieved.toFixed(2)}M of Rs ${cut.target.toFixed(2)}M could be cut without touching the Unsafe categories.`);
 
-  // W92: R&M Plan campuses sharing an e-compound that no category took, grouped by their own MQI.
-  const sibRows = rmPlanSiblingRows(campuses, campusCats, placement, config);
-  results.splice(results.filter((r) => r.category.kind === 'campus').length, 0, ...sibRows);
-  for (const r of sibRows) warnings.push(...r.warnings);
+  // W116: R&M Plan siblings in no category (W92) are no longer costed: only the siblings of shortlisted
+  // campuses count, beside the shortlisted campuses themselves.
 
   // Region and zone breakdown: selected campuses and TBD slots; anticipated categories have no region.
   const regionMap = new Map<string, RegionLine>();
@@ -306,7 +304,7 @@ export function runBudget(campuses: readonly BudgetCampus[], config: ScenarioCon
         }
       : null;
   if (ceiling && ceiling.overrun > EPS) warnings.push(`Total Rs ${total.toFixed(2)}M is Rs ${ceiling.overrun.toFixed(2)}M over the ceiling of Rs ${ceilingRs!.toFixed(2)}M.`);
-  for (const r of results) if (!r.section) warnings.push(...r.warnings);
+  for (const r of results) warnings.push(...r.warnings);
   const unplaced = campuses.filter((c) => c.score !== null && !placement.has(c.campusId)).length;
   return {
     categories: results,
@@ -330,7 +328,7 @@ export function runBudget(campuses: readonly BudgetCampus[], config: ScenarioCon
 export function applyBudgetCut(results: CategoryResult[], target: number): BudgetCut | undefined {
   if (!(target > 0)) return undefined;
   const before = results.reduce((t, r) => t + r.budget, 0);
-  const cats = results.filter((r) => r.category.kind === 'campus' && !r.section && r.category.rule?.type !== 'unsafe').reverse();
+  const cats = results.filter((r) => r.category.kind === 'campus' && r.category.rule?.type !== 'unsafe').reverse();
   const order: { r: CategoryResult; unit: PlacedCampus[] }[] = [];
   for (const r of cats) {
     const units = new Map<number, PlacedCampus[]>();
@@ -373,111 +371,6 @@ export function applyBudgetCut(results: CategoryResult[], target: number): Budge
     r.budget = kept.reduce((t, p) => t + p.rate, 0) + r.tbd * r.rate;
   }
   return { target, achieved: saved, before, units, short: saved < target - EPS && taken.length === order.length };
-}
-
-export const RM_SIBLING_PREFIX = 'rmsib:';
-
-/** W96: the "unknown MQI" lines, in this order. */
-export const UNKNOWN_LINES = [
-  'Done without App (Unsafe)',
-  'Done without App (Safe)',
-  'Done without App',
-  'PSSP/PSRP Deduction',
-  'Last 5 Year Exemption',
-  'Survey with App (not surveyed in this cycle)',
-  'Not in the survey plan',
-] as const;
-
-/** W96: which "unknown MQI" line a campus without a survey in the cycle belongs to. */
-export function planLine(c: BudgetCampus): (typeof UNKNOWN_LINES)[number] {
-  switch (c.planCategory) {
-    case 'Done without App': {
-      const a = (c.planAssessment ?? '').trim().toLowerCase();
-      return a === 'unsafe' ? 'Done without App (Unsafe)' : a === 'safe' ? 'Done without App (Safe)' : 'Done without App';
-    }
-    case 'PSSP/PSRP Deduction':
-      return 'PSSP/PSRP Deduction';
-    case 'Last 5 Year Exemption':
-      return 'Last 5 Year Exemption';
-    case 'Survey with App':
-      return 'Survey with App (not surveyed in this cycle)';
-    default:
-      return 'Not in the survey plan';
-  }
-}
-
-/**
- * W92: campuses on the R&M Plan list that share their e-compound with another campus and landed in no
- * category. Each goes to the first campus category whose rule its own MQI matches (ignoring bottom-N
- * limits and caps, and never one it was removed from), costed at that category's rate; the rest go to
- * "No category" or, without a survey, "Unknown MQI", at the scenario's two sibling rates.
- */
-export function rmPlanSiblingRows(
-  campuses: readonly BudgetCampus[],
-  campusCats: readonly BudgetCategory[],
-  placement: Map<string, { cat: number }>,
-  config: ScenarioConfig,
-): CategoryResult[] {
-  const ecCount = new Map<string, number>();
-  for (const c of campuses) {
-    const ec = c.eCompoundNo.trim();
-    if (ec) ecCount.set(ec, (ecCount.get(ec) ?? 0) + 1);
-  }
-  const picked = campuses.filter((c) => c.rmPlanned && (ecCount.get(c.eCompoundNo.trim()) ?? 0) > 1 && !placement.has(c.campusId));
-  const groups = new Map<string, { category: BudgetCategory; list: BudgetCampus[] }>();
-  const sib = config.rmPlanSiblings ?? {};
-  // W96: the two catch-all groups are split into lines: by MQI band (no category) and by Campus Survey
-  // Plan category (unknown MQI). A line takes its own rate, else its group's.
-  const line = (group: 'other' | 'unknown', label: string, colour: string): BudgetCategory => {
-    const key = `${group}:${label}`;
-    const own = sib.rates?.[key];
-    const fallback = group === 'other' ? sib.otherLastYearRate : sib.unknownLastYearRate;
-    return {
-      id: `${RM_SIBLING_PREFIX}${key}`,
-      name: `R&M Plan siblings – ${group === 'other' ? 'no category' : 'unknown MQI'}: ${label}`,
-      kind: 'campus',
-      lastYearRate: own ?? fallback ?? null,
-      colour,
-    };
-  };
-  for (const c of picked) {
-    let target: BudgetCategory;
-    if (c.score !== null) {
-      const cat = campusCats.find((k) => k.rule && k.rule.type !== 'manual' && !(k.excludeIds ?? []).includes(c.campusId) && matches(k.rule, c));
-      target = cat
-        ? { ...cat, id: `${RM_SIBLING_PREFIX}${cat.id}`, name: `R&M Plan siblings – ${cat.name}`, tbdCount: 0, tbdByRegion: {}, capCount: null, capRs: null, includeIds: [], excludeIds: [] }
-        : line('other', c.band ?? 'No band', '#98a2b3');
-    } else {
-      target = line('unknown', planLine(c), '#d0d5dd');
-    }
-    const g = groups.get(target.id) ?? { category: target, list: [] };
-    g.list.push(c);
-    groups.set(target.id, g);
-  }
-  const lineOrder = [...['Poor', 'Average', 'Good', 'Excellent', 'No band'].map((b) => `other:${b}`), ...UNKNOWN_LINES.map((l) => `unknown:${l}`)];
-  const order = [...campusCats.map((k) => `${RM_SIBLING_PREFIX}${k.id}`), ...lineOrder.map((k) => `${RM_SIBLING_PREFIX}${k}`)];
-  return [...groups.values()]
-    .sort((x, y) => order.indexOf(x.category.id) - order.indexOf(y.category.id))
-    .map(({ category, list }) => {
-      const rate = rateFor(category, config);
-      const sorted = [...list].sort((a, b) => (a.score ?? 999) - (b.score ?? 999) || a.name.localeCompare(b.name));
-      return {
-        category,
-        precedence: null,
-        rate,
-        inflationPct: inflationFor(category, config),
-        selected: sorted.map((c, i): PlacedCampus => ({ campus: c, role: 'primary', tag: 'R&M Plan sibling', rate, unit: i + 1 })),
-        waitlist: [],
-        primaries: sorted.length,
-        siblings: 0,
-        tbd: 0,
-        anticipatedCount: 0,
-        budget: sorted.length * rate,
-        capStatus: 'none' as CapStatus,
-        warnings: sorted.length && category.lastYearRate === null ? [`${category.name}: rate not set.`] : [],
-        section: 'rmPlanSibling' as const,
-      };
-    });
 }
 
 // ---- scenarios ----

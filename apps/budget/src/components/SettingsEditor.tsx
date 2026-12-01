@@ -293,11 +293,6 @@ export function SettingsEditor({
   const shortlistedSibTotal = withSiblings.reduce((t, r) => t + sibCost(r), 0);
   const hostName = new Map(campuses.map((c) => [c.campusId, c.name]));
   const anticipatedTotal = sum(anticipated, (r) => r.budget);
-  // W92: R&M Plan siblings not in any category, by the category their own MQI matches.
-  const sibRows = (result?.categories ?? []).filter((r) => r.section === 'rmPlanSibling');
-  const sibTotal = sibRows.reduce((s, r) => s + r.budget, 0);
-  const sibCfg = config.rmPlanSiblings ?? {};
-  const setSib = (patch: NonNullable<ScenarioConfig['rmPlanSiblings']>) => onChange({ ...config, rmPlanSiblings: { ...sibCfg, ...patch } });
   /**
    * W101: one row of the simplified Sibling campuses table, with its campus list (band, safety, main
    * campus or survey plan).
@@ -563,8 +558,7 @@ export function SettingsEditor({
       <section className="card p-4 overflow-x-auto" data-testid="rm-siblings">
         <h2 className="font-semibold text-brand-deep mb-1">Sibling campuses</h2>
         <p className="text-ink-soft mb-2">
-          <b>A. Siblings of shortlisted campuses</b>: share an e-compound with a campus in a category above; shown by their own MQI band; each sibling is costed at its main campus&apos;s category rate unless you enter a rate for its band (they count against that cap).{' '}
-          <b>B. R&amp;M Plan siblings</b>: on the R&amp;M Plan list, share an e-compound, in no category; costed at the rate of the category their own MQI matches, or at the rate entered on their line.
+          Siblings of shortlisted campuses: they share an e-compound with a campus in a category above and are shown by their own MQI band. Each sibling is costed at its main campus&apos;s category rate unless you enter a rate for its band (they count against that cap).
         </p>
         <table className="tbl">
           <thead>
@@ -580,7 +574,7 @@ export function SettingsEditor({
           </thead>
           <tbody>
             <tr className="bg-surface/40" data-testid="sib-group-shortlisted">
-              <td className="font-semibold" colSpan={5}>A. Siblings of shortlisted campuses — by their own MQI band</td>
+              <td className="font-semibold" colSpan={5}>Siblings of shortlisted campuses — by their own MQI band</td>
               <td className="num font-semibold">{rs(shortlistedSibTotal)}</td>
               <td />
             </tr>
@@ -611,45 +605,10 @@ export function SettingsEditor({
                 budget: list.reduce((t, p) => t + p.rate, 0),
               });
             })}
-            <tr className="bg-surface/40">
-              <td className="font-semibold" colSpan={5}>B. R&amp;M Plan siblings — by own MQI or survey plan</td>
-              <td className="num font-semibold">{rs(sibTotal)}</td>
-              <td />
-            </tr>
-            {sibRows.length ? null : (
-              <tr>
-                <td colSpan={7} className="text-ink-faint pl-4">None.</td>
-              </tr>
-            )}
-            {sibRows.map((r) => {
-              const m = /^rmsib:(other|unknown):(.*)$/.exec(r.category.id);
-              const key = m ? `${m[1]}:${m[2]}` : '';
-              const fallback = m ? (m[1] === 'other' ? sibCfg.otherLastYearRate : sibCfg.unknownLastYearRate) : null;
-              const label = m
-                ? `${m[1] === 'other' ? 'No category' : 'Not surveyed'}: ${m[2]!.replace(' (not surveyed in this cycle)', '')}`
-                : r.category.name.replace('R&M Plan siblings – ', '');
-              return sibLine({
-                key: r.category.id,
-                label: <span className="pl-4">{label}</span>,
-                rateCell: m ? (
-                  <Num
-                    label={`Last year cost of ${r.category.name}`}
-                    placeholder={fallback != null ? String(fallback) : 'rate'}
-                    value={sibCfg.rates?.[key]}
-                    onChange={(v) => setSib({ rates: { ...(sibCfg.rates ?? {}), [key]: v } })}
-                  />
-                ) : (
-                  <span className="text-ink-faint">as the category</span>
-                ),
-                rate: r.category.lastYearRate === null ? null : r.rate,
-                list: r.selected,
-                budget: r.budget,
-              });
-            })}
             <tr className="font-semibold bg-surface/60" data-testid="rm-siblings-total">
               <td colSpan={4}>Total, sibling campuses</td>
-              <td className="num">{int(withSiblings.reduce((n, r) => n + r.siblings, 0) + sibRows.reduce((n, r) => n + r.primaries, 0))}</td>
-              <td className="num">{rs(shortlistedSibTotal + sibTotal)}</td>
+              <td className="num">{int(withSiblings.reduce((n, r) => n + r.siblings, 0))}</td>
+              <td className="num">{rs(shortlistedSibTotal)}</td>
               <td />
             </tr>
           </tbody>
@@ -725,7 +684,7 @@ export function SettingsEditor({
             </tr>
             <tr>
               <td>Sibling campuses</td>
-              <td className="num">Rs {rs(shortlistedSibTotal + sibTotal)}M</td>
+              <td className="num">Rs {rs(shortlistedSibTotal)}M</td>
             </tr>
             <tr>
               <td>Anticipated categories</td>
@@ -739,7 +698,7 @@ export function SettingsEditor({
             ) : null}
             <tr className="font-semibold text-brand-deep text-[15px]">
               <td>Grand total{result?.cut ? ' (after the cut)' : ''}</td>
-              <td className="num" data-testid="grand-total-value">Rs {rs(campusTotal + shortlistedSibTotal + sibTotal + anticipatedTotal)}M</td>
+              <td className="num" data-testid="grand-total-value">Rs {rs(campusTotal + shortlistedSibTotal + anticipatedTotal)}M</td>
             </tr>
           </tbody>
         </table>
