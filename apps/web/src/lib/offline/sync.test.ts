@@ -594,6 +594,38 @@ describe('W111: photos straight to Google Drive; rescue asked by an admin', () =
     expect(list.find((x) => x.surveyId === lost.id)?.rescue).toMatchObject({ resent: 0, missing: 1 });
     expect(list.find((x) => x.surveyId === kept.id)).toBeUndefined(); // all its photos arrived
   });
+
+  test('W122: with no admin asking, the phone rescues by itself when signal comes back: queued again, sent directly, or reported', async () => {
+    const real = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      if (['files.upload', 'files.directStart'].includes(actionOf(init))) throw new TypeError('Failed to fetch');
+      return real(url, init);
+    });
+    const kept = await makeQueued({ photoBytes: 5000 });
+    const left = await makeQueued({ photoBytes: 4500 });
+    const lost = await makeQueued({ photoBytes: 4000 });
+    await flushPendingSubmissions();
+    vi.stubGlobal('fetch', real);
+    const photoOf = async (surveyId: string) => (await db.photos.where('surveyId').equals(surveyId).first())!.id;
+    const [keptPhoto, leftPhoto, lostPhoto] = [await photoOf(kept.id), await photoOf(left.id), await photoOf(lost.id)];
+    // The queue lost track of all three; one survey left the phone (its photo stayed); one photo is gone.
+    await db.outbox.clear();
+    await db.surveys.update(kept.id, { status: 'synced', nextAttemptAt: 0 });
+    await db.surveys.delete(left.id);
+    await db.photos.delete(lostPhoto);
+    await db.photoBytes.delete(lostPhoto);
+
+    await flushPendingSubmissions(true); // the online event
+
+    expect(fileState(keptPhoto)).toBe('done');
+    expect(fileState(leftPhoto)).toBe('done');
+    expect(fileState(lostPhoto)).toBe('missing');
+    const admin = adminSession();
+    env.clock.now += 25 * 60 * 60 * 1000;
+    const stalled = handleRequest(env, JSON.stringify({ action: 'files.stalled', apiVersion: API_VERSION, auth: { session: admin }, payload: {} }));
+    const list = (stalled as { data: { surveys: { surveyId: string; rescue?: { resent?: number; missing?: number; answeredAt?: string } }[] } }).data.surveys;
+    expect(list.find((x) => x.surveyId === lost.id)?.rescue).toMatchObject({ resent: 0, missing: 1 });
+  });
 });
 
 describe('W114: an empty answer to a photo call', () => {

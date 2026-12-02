@@ -527,72 +527,56 @@ async function reportNotOnPhone(ids: string[]): Promise<void> {
 }
 
 const RECONCILE_KEY = 'mqi-photo-check';
-const RECONCILE_EVERY_MS = 6 * 60 * 60 * 1000;
+/** W122: the automatic rescue runs at most this often, except when signal comes back or on Sync now. */
+const RESCUE_EVERY_MS = 15 * 60 * 1000;
+/** W122: true until the first rescue of this App session (opening the App always checks). */
+let rescueFirstRun = true;
 
 /**
- * W108: once this phone's queue is empty (at most every 6 hours), its photos are checked against the
- * server's list of photos still expected from this surveyor. One this phone still has but no longer
- * queues goes back in the queue; one it no longer has is reported, so the admin panel shows it as "not
- * on the phone" instead of waiting for it for ever (the phone said "Nothing waiting to sync").
+ * W122 (was W108 reconcile + W111 admin-asked rescue): every time the phone is online and syncs, it
+ * asks the server which of its photos are still expected and rescues them by itself, no admin button:
+ * - a photo already in the queue is left to the queue;
+ * - a photo the phone has whose survey is still on it goes back in the queue;
+ * - a photo the phone has whose survey has left it is sent straight away, several at once;
+ * - a photo it no longer has is reported, so the admin panel shows "not on the phone".
+ * The answer per survey (sent again / not on the phone) goes to the admin panel when something was
+ * found, or when an admin asked (older Apps still use that request). It runs on every sync with
+ * signal: at most every 15 minutes, and always when signal comes back, on Sync now and on opening
+ * the App. Anything not sent is tried again on the next run.
  */
-export async function reconcilePhotos(force = false): Promise<void> {
-  if ((await db.outbox.filter((e) => e.kind === 'photo').count()) > 0) return;
+export async function rescuePhotos(opts: { force?: boolean; asked?: readonly string[] } = {}): Promise<boolean> {
+  const asked = new Set(opts.asked ?? []);
   let last = 0;
   try {
     last = Number(store()?.getItem(RECONCILE_KEY) ?? 0);
   } catch {
     // storage blocked: check every time
   }
-  if (!force && Date.now() - last < RECONCILE_EVERY_MS) return;
-  const { pending } = await api<FilesMineResult>('files.mine');
-  const gone: string[] = [];
-  let requeued = false;
-  const now = new Date().toISOString();
-  for (const id of pending) {
-    const row = await db.photos.get(id);
-    const survey = row ? await db.surveys.get(row.surveyId) : undefined;
-    const bytes = row && survey && !row.evicted ? await loadPhoto(id).catch(() => null) : null;
-    if (row && survey && bytes) {
-      await db.transaction('rw', db.outbox, db.surveys, db.photos, async () => {
-        await db.photos.update(id, { uploaded: false });
-        await db.outbox.add({ kind: 'photo', surveyId: row.surveyId, attachmentId: id, createdAt: now });
-        await db.surveys.update(row.surveyId, { status: 'uploading', syncedAt: undefined, attempts: 0, nextAttemptAt: 0 });
-      });
-      requeued = true;
-    } else gone.push(id);
-  }
-  if (gone.length) await reportNotOnPhone(gone);
+  if (!opts.force && !asked.size && !rescueFirstRun && Date.now() - last < RESCUE_EVERY_MS) return false;
+  rescueFirstRun = false;
+  const { pending, pendingBySurvey } = await api<FilesMineResult>('files.mine');
+  const bySurvey: Record<string, string[]> = pendingBySurvey ?? { '': pending };
   try {
     store()?.setItem(RECONCILE_KEY, String(Date.now()));
   } catch {
     // storage blocked
   }
-  if (requeued) notifyChanged();
-}
-
-/**
- * W111: an admin asked this phone to rescue some surveys' photos (Manage users → Rescue photos). For
- * each: every photo the server still expects that this phone has is sent again (queued, or sent now
- * if the survey itself is no longer on the phone); the ones it no longer has are reported; and the
- * answer (sent again / not on the phone) goes back to the admin panel.
- */
-export async function rescuePhotos(surveyIds: readonly string[]): Promise<void> {
-  if (!surveyIds.length) return;
-  const { pendingBySurvey = {} } = await api<FilesMineResult>('files.mine');
+  const queued = new Set((await db.outbox.filter((e) => e.kind === 'photo').toArray()).map((e) => (e as { attachmentId?: string }).attachmentId));
   const now = new Date().toISOString();
-  for (const surveyId of surveyIds) {
-    const ids = pendingBySurvey[surveyId] ?? [];
-    const gone: string[] = [];
-    let resent = 0;
+  const tally = new Map<string, { resent: number; gone: number }>();
+  const gone: string[] = [];
+  const direct: { id: string; surveyId: string }[] = [];
+  let requeued = false;
+  for (const [surveyKey, ids] of Object.entries(bySurvey)) {
+    const t = { resent: 0, gone: 0 };
+    tally.set(surveyKey, t);
     for (const id of ids) {
-      if ((await db.outbox.filter((e) => e.kind === 'photo' && e.attachmentId === id).count()) > 0) {
-        resent++;
-        continue;
-      }
+      if (queued.has(id)) continue; // already on its way
       const row = await db.photos.get(id);
       const bytes = row && !row.evicted ? await loadPhoto(id).catch(() => null) : null;
       if (!row || !bytes) {
         gone.push(id);
+        t.gone++;
         continue;
       }
       await db.photos.update(id, { uploaded: false, uploadedChunks: [] });
@@ -601,26 +585,46 @@ export async function rescuePhotos(surveyIds: readonly string[]): Promise<void> 
           await db.outbox.add({ kind: 'photo', surveyId: row.surveyId, attachmentId: id, createdAt: now });
           await db.surveys.update(row.surveyId, { status: 'uploading', syncedAt: undefined, attempts: 0, nextAttemptAt: 0 });
         });
-        resent++;
-      } else {
-        // The survey left this phone but the photo didn't: send it now.
-        try {
-          const r = await uploadPhoto(id);
-          if (r !== 'missing' && r?.done) resent++;
-          else gone.push(id);
-        } catch {
-          // Not sent this time; the next rescue or check tries again.
-        }
-      }
-    }
-    if (gone.length) await reportNotOnPhone(gone);
-    try {
-      await api<RescueStatus>('files.rescueDone', { surveyId, resent, missing: gone.length });
-    } catch {
-      // Asked again on the next sync.
+        requeued = true;
+        t.resent++;
+      } else direct.push({ id, surveyId: surveyKey });
     }
   }
-  notifyChanged();
+  // The survey left this phone but its photos didn't: send them now, a few at once.
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(PHOTO_UPLOADS_AT_ONCE, direct.length) }, async () => {
+      while (next < direct.length) {
+        const { id, surveyId } = direct[next++]!;
+        const t = tally.get(surveyId)!;
+        try {
+          const r = await uploadPhoto(id);
+          if (r === 'missing') {
+            gone.push(id);
+            t.gone++;
+          } else if (r?.done) t.resent++;
+        } catch {
+          // Not sent this time; the next run tries again.
+        }
+      }
+    }),
+  );
+  if (gone.length) await reportNotOnPhone(gone);
+  for (const [surveyId, t] of tally) {
+    if (!surveyId || (!t.resent && !t.gone && !asked.has(surveyId))) continue;
+    try {
+      await api<RescueStatus>('files.rescueDone', { surveyId, resent: t.resent, missing: t.gone });
+    } catch {
+      // Told on the next run.
+    }
+  }
+  if (requeued || direct.length || gone.length) notifyChanged();
+  return requeued;
+}
+
+/** W108 name kept: the automatic rescue, forced or not. */
+export async function reconcilePhotos(force = false): Promise<void> {
+  await rescuePhotos({ force });
 }
 
 function setLastSync(iso: string) {
@@ -643,13 +647,11 @@ async function run(force: boolean): Promise<void> {
       // The list of past surveys is a convenience; it refreshes next time.
     }
     try {
-      // W111: an admin's rescue request is answered first, and the rescued photos go up at once.
-      if (rescue.length) {
-        await rescuePhotos(rescue);
-        await uploadPhotos(true);
-      } else await reconcilePhotos();
+      // W122: the phone rescues its own missing photos on every run with signal; what it put back in
+      // the queue goes up at once.
+      if (await rescuePhotos({ force, asked: rescue })) await uploadPhotos(true);
     } catch {
-      // W108: a check, not the sync; it runs again next time.
+      // A check, not the sync; it runs again next time.
     }
   }
   await enforcePhotoBudget();

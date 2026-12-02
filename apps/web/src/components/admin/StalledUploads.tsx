@@ -20,7 +20,6 @@ export function StalledUploads() {
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [who, setWho] = useState("");
-  const [rescued, setRescued] = useState<Record<string, RescueStatus>>({});
 
   useEffect(() => {
     let alive = true;
@@ -96,8 +95,8 @@ export function StalledUploads() {
                         </span>
                       ) : null}
                     </div>
-                    {/* W111: ask the phone to rescue this survey's photos (not in a surveyor's screenshot view). */}
-                    {who ? null : <RescueLine surveyId={s.surveyId} status={rescued[s.surveyId] ?? s.rescue} onAsked={(st) => setRescued((m) => ({ ...m, [s.surveyId]: st }))} />}
+                    {/* W122: the phone rescues its photos by itself whenever it is online; its last answer shows here. */}
+                    {who ? null : <RescueLine status={s.rescue} />}
                   </li>
                 ))}
               </ul>
@@ -112,44 +111,20 @@ export function StalledUploads() {
 const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 /**
- * W111: "Rescue photos" for one survey. The surveyor's phone, the next time MQI is open with signal,
- * sends again every photo of the survey it still has and reports the ones it no longer has; its
- * answer shows here.
+ * W122: no button any more: the surveyor's phone, every time MQI has signal, sends again every photo of
+ * the survey it still has and reports the ones it no longer has; its last answer shows here.
  */
-function RescueLine({ surveyId, status, onAsked }: { surveyId: string; status?: RescueStatus; onAsked: (s: RescueStatus) => void }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const ask = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      onAsked(await api<RescueStatus>("files.rescue", { surveyId }));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't ask the phone.");
-    } finally {
-      setBusy(false);
-    }
-  };
+function RescueLine({ status }: { status?: RescueStatus }) {
   return (
-    <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px]">
-      <button
-        type="button"
-        onClick={() => void ask()}
-        disabled={busy}
-        className="rounded-lg border border-brand px-2.5 py-1 font-semibold text-brand-deep hover:bg-brand-tint disabled:opacity-60"
-        title="The surveyor's phone resends every photo of this survey it still has, the next time MQI is open with signal"
-      >
-        {busy ? "Asking…" : status && !status.answeredAt ? "Ask again" : "Rescue photos"}
-      </button>
+    <div className="mt-1.5 text-[11.5px] text-ink-soft">
       {status?.answeredAt ? (
-        <span className="text-ink-soft">
-          Phone answered {when(status.answeredAt)}: <span className="font-semibold text-ink">{status.resent ?? 0} sent again</span>
+        <>
+          Automatic rescue, phone answered {when(status.answeredAt)}: <span className="font-semibold text-ink">{status.resent ?? 0} sent again</span>
           {status.missing ? <span className="font-semibold text-band-poor"> · {status.missing} not on the phone</span> : null}
-        </span>
-      ) : status ? (
-        <span className="text-ink-soft">Asked {when(status.askedAt)} · waiting for the phone (MQI open with signal)</span>
-      ) : null}
-      {error ? <span className="text-band-poor">{error}</span> : null}
+        </>
+      ) : (
+        <>Automatic rescue: the phone sends these again by itself as soon as MQI is open with signal (no answer from it yet).</>
+      )}
     </div>
   );
 }
