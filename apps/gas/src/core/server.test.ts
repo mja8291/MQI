@@ -408,6 +408,12 @@ describe('files.upload (chunked, idempotent)', () => {
     const found = ok(call<{ photos: { attachmentId: string; itemName: string; locationName: string }[] }>('surveys.get', { surveyId: item.survey.id }, t));
     expect(found.photos).toEqual([{ attachmentId: a.id, itemName: 'Roof Screeding/roof drainage', locationName: 'Roof 1' }]);
     expect(ok(call<{ data: string }>('files.get', { attachmentId: a.id }, t)).data).toBe(base64Encode(bytes)); // the owner can open it
+    // W121: a report's photos several at a time; an unknown one fails alone.
+    const many = ok(call<{ photos: ({ attachmentId: string; data: string } | { attachmentId: string; error: string })[] }>('files.getMany', { attachmentIds: [a.id, 'nope'] }, login('reviewer@tcf.test')));
+    expect(many.photos).toEqual([
+      { attachmentId: a.id, mimeType: 'image/jpeg', data: base64Encode(bytes) },
+      { attachmentId: 'nope', error: 'NOT_FOUND' },
+    ]);
   });
 
   test('W89: files.status tells the owner which photos are done, written off (lost) or still expected', () => {

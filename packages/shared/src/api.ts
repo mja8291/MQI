@@ -140,6 +140,8 @@ export interface UploadResult {
 }
 
 export const fileGetPayload = z.object({ attachmentId: z.string().max(64) });
+/** W121: several photos in one call, as previews about `px` on the long side (reports). */
+export const fileGetManyPayload = z.object({ attachmentIds: z.array(z.string().max(64)).min(1).max(12), px: z.number().int().min(200).max(2000).default(1000) });
 /** W109: the Minor defects page asks for a small preview ("thumb") or the photo itself ("full"). */
 export const publicPhotoPayload = z.object({ attachmentId: z.string().max(64), size: z.enum(['thumb', 'full']).default('full') });
 
@@ -215,6 +217,10 @@ export interface FileStatusResult {
 export interface FileGetResult {
   mimeType: string;
   data: string;
+}
+/** W121: each photo asked for, in order: its bytes, or why it could not be read. */
+export interface FileGetManyResult {
+  photos: ({ attachmentId: string; mimeType: string; data: string } | { attachmentId: string; error: string })[];
 }
 
 // ---- reads ----
@@ -478,6 +484,7 @@ export const ACTIONS = [
   'sync.pull',
   'files.upload',
   'files.get',
+  'files.getMany',
   // W89: the state of a few of the caller's photos (done / lost / pending).
   'files.status',
   // W90: surveys whose photos have waited more than a day (admins).

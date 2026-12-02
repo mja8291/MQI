@@ -219,6 +219,9 @@ export class MemoryDrive implements DrivePort {
   thumbnail(_fileId: string, _px: number): { mime: string; bytes: Uint8Array } | null {
     return null;
   }
+  thumbnails(fileIds: string[], _px: number): ({ mime: string; bytes: Uint8Array } | null)[] {
+    return fileIds.map(() => null);
+  }
   fileSize(fileId: string): number | null {
     return this.files.get(fileId)?.bytes.length ?? null;
   }

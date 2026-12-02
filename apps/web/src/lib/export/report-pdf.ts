@@ -34,6 +34,8 @@ export interface ReportPhotoBytes {
 export interface RenderOptions {
   /** Loads one photo (already reduced in size by the caller); null when it can't be had. */
   loadPhoto?: (id: string) => Promise<ReportPhotoBytes | null>;
+  /** W121: photos asked for at once (default 4; the batched server loader takes many). */
+  photoFetches?: number;
   generatedAt?: Date;
 }
 
@@ -957,7 +959,7 @@ async function photoPages(ctx: Ctx, opts: RenderOptions) {
   // W67: photos are fetched PHOTO_FETCHES at a time (one by one made a large survey's report slow),
   // then embedded in report order.
   const load = opts.loadPhoto;
-  const bytes = await mapPool(m.photos, PHOTO_FETCHES, (ph) => load(ph.id).catch(() => null));
+  const bytes = await mapPool(m.photos, opts.photoFetches ?? PHOTO_FETCHES, (ph) => load(ph.id).catch(() => null));
   const loaded: { img: PDFImage; caption: ReportPhoto["captionParts"]; severity: number; section: PhotoSection }[] = [];
   for (const [i, ph] of m.photos.entries()) {
     try {
@@ -1486,7 +1488,7 @@ export async function renderMinorReportPdf(model: ReportModel, opts: RenderOptio
   const wanted = model.photos.filter((ph) => ph.section === "Minor" && ph.severity <= 2);
   if (wanted.length && opts.loadPhoto) {
     const load = opts.loadPhoto;
-    const bytes = await mapPool(wanted, PHOTO_FETCHES, (ph) => load(ph.id).catch(() => null));
+    const bytes = await mapPool(wanted, opts.photoFetches ?? PHOTO_FETCHES, (ph) => load(ph.id).catch(() => null));
     const loaded: { img: PDFImage; caption: ReportPhoto["captionParts"]; severity: number }[] = [];
     for (const [i, ph] of wanted.entries()) {
       try {

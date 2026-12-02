@@ -336,6 +336,33 @@ const drive: DrivePort = {
     const blob = res.getBlob();
     return { mime: blob.getContentType() ?? 'image/jpeg', bytes: fromGas(blob.getBytes()) };
   },
+  thumbnails(fileIds, px) {
+    // W121: the report's photos, a batch at a time: Drive is asked for every preview link at once,
+    // then for every preview at once (UrlFetchApp.fetchAll), instead of one call per photo.
+    if (!fileIds.length) return [];
+    const headers = { Authorization: `Bearer ${ScriptApp.getOAuthToken()}` };
+    const metas = UrlFetchApp.fetchAll(
+      fileIds.map((id) => ({ url: `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?fields=thumbnailLink`, headers, muteHttpExceptions: true })),
+    );
+    const links = metas.map((m) => {
+      if (m.getResponseCode() !== 200) return null;
+      try {
+        return (JSON.parse(m.getContentText()) as { thumbnailLink?: string }).thumbnailLink ?? null;
+      } catch {
+        return null;
+      }
+    });
+    const asked = links.map((l, i) => ({ l, i })).filter((x): x is { l: string; i: number } => !!x.l);
+    const out: ({ mime: string; bytes: Uint8Array } | null)[] = fileIds.map(() => null);
+    if (!asked.length) return out;
+    const got = UrlFetchApp.fetchAll(asked.map(({ l }) => ({ url: l.replace(/=sd+$/, `=s${px}`), headers, muteHttpExceptions: true })));
+    got.forEach((res, k) => {
+      if (res.getResponseCode() !== 200) return;
+      const blob = res.getBlob();
+      out[asked[k]!.i] = { mime: blob.getContentType() ?? 'image/jpeg', bytes: fromGas(blob.getBytes()) };
+    });
+    return out;
+  },
   viewUrl: (fileId) => `https://drive.google.com/file/d/${fileId}/view?usp=drivesdk`,
 };
 

@@ -66,9 +66,10 @@ export function downloadSurveyExcel(surveyId: string): Promise<void> {
 export function downloadSurveyPdf(surveyId: string): Promise<void> {
   // W70: the working sign stays on while the file is made, not only while the server answers.
   return track(async () => {
-    const [found, { buildReportPdf, serverPhoto, reportPhotoLoader }] = await Promise.all([api<FoundSurvey>('surveys.get', { surveyId }), import('./report')]);
-    const photos = reportPhotoLoader(serverPhoto);
-    const bytes = await buildReportPdf(await sourceWithCampus(found), photos.load);
+    const [found, { buildReportPdf, serverPhotoBatcher, reportPhotoLoader, SERVER_PHOTO_FETCHES }] = await Promise.all([api<FoundSurvey>('surveys.get', { surveyId }), import('./report')]);
+    // W121: photos come ten per call, three calls at a time (it was one per call, four at a time).
+    const photos = reportPhotoLoader(serverPhotoBatcher());
+    const bytes = await buildReportPdf(await sourceWithCampus(found), photos.load, SERVER_PHOTO_FETCHES);
     void photos.logFailures('Campus report');
     save(bytes as BlobPart, 'application/pdf', `${reportFileName(found)}.pdf`);
   });
@@ -106,9 +107,9 @@ export function downloadAllResponses(): Promise<void> {
 export function downloadSurveyMinorPdf(surveyId: string): Promise<void> {
   // W70: the working sign stays on while the file is made, not only while the server answers.
   return track(async () => {
-    const [found, { buildMinorReportPdf, serverPhoto, reportPhotoLoader }] = await Promise.all([api<FoundSurvey>('surveys.get', { surveyId }), import('./report')]);
-    const photos = reportPhotoLoader(serverPhoto);
-    const bytes = await buildMinorReportPdf(await sourceWithCampus(found), photos.load);
+    const [found, { buildMinorReportPdf, serverPhotoBatcher, reportPhotoLoader, SERVER_PHOTO_FETCHES }] = await Promise.all([api<FoundSurvey>('surveys.get', { surveyId }), import('./report')]);
+    const photos = reportPhotoLoader(serverPhotoBatcher());
+    const bytes = await buildMinorReportPdf(await sourceWithCampus(found), photos.load, SERVER_PHOTO_FETCHES);
     void photos.logFailures('Minor items report');
     save(bytes as BlobPart, 'application/pdf', `${reportFileName(found)} - Minor items.pdf`);
   });

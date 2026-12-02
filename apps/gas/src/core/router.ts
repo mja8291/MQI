@@ -32,6 +32,7 @@ const ROUTES: Record<ActionName, Route> = {
   'sync.pull': { handler: (c) => sync.pull(c) },
   'files.upload': { handler: files.upload, permission: 'survey' },
   'files.get': { handler: files.get, permission: 'surveyDownload' },
+  'files.getMany': { handler: files.getMany, permission: 'surveyDownload' },
   'files.status': { handler: files.status, permission: 'survey' },
   'files.stalled': { handler: (c) => files.stalled(c), permission: 'users' },
   'files.mine': { handler: (c) => files.mine(c), permission: 'survey' },

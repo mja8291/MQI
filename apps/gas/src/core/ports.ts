@@ -99,6 +99,8 @@ export interface DrivePort {
   read(fileId: string): { mime: string; bytes: Uint8Array };
   /** W109: Drive's preview of an image, about `px` on its long side; null when there is none yet. */
   thumbnail(fileId: string, px: number): { mime: string; bytes: Uint8Array } | null;
+  /** W121: previews of several files at once (Drive asked in parallel); null where there is none yet. */
+  thumbnails(fileIds: string[], px: number): ({ mime: string; bytes: Uint8Array } | null)[];
   /** The link written to the attachments tab (Drive's webViewLink). */
   viewUrl(fileId: string): string;
 }

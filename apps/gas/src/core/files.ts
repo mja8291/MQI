@@ -1,5 +1,5 @@
-import { ATTACHMENTS_HEADER, ATTACHMENTS_TAB, UPLOAD_CHUNK_BYTES, base64Decode, base64Encode, bytesToHex, can, fileGetPayload, fileStatusPayload, filesNotOnPhonePayload, directStartPayload, directDonePayload, rescuePayload, rescueDonePayload, photoLocation, photoRow, uploadPayload } from '@mqi/shared';
-import type { RescueStatus, DirectStartResult, FilesMineResult, FilesNotOnPhoneResult, AttachmentMeta, FileGetResult, FileState, FileStatusResult, StalledUpload, StalledUploadsResult, UploadResult } from '@mqi/shared';
+import { ATTACHMENTS_HEADER, ATTACHMENTS_TAB, UPLOAD_CHUNK_BYTES, base64Decode, base64Encode, bytesToHex, can, fileGetPayload, fileGetManyPayload, fileStatusPayload, filesNotOnPhonePayload, directStartPayload, directDonePayload, rescuePayload, rescueDonePayload, photoLocation, photoRow, uploadPayload } from '@mqi/shared';
+import type { RescueStatus, DirectStartResult, FilesMineResult, FilesNotOnPhoneResult, AttachmentMeta, FileGetManyResult, FileGetResult, FileState, FileStatusResult, StalledUpload, StalledUploadsResult, UploadResult } from '@mqi/shared';
 import type { Ctx } from './context';
 import { fail } from './errors';
 import { withLock } from './lock';
@@ -159,6 +159,42 @@ export function get(ctx: Ctx, raw: unknown): FileGetResult {
   if (f.ownerId !== me.id && !can(me.role, 'surveyDownload')) fail('FORBIDDEN', 'You cannot open this photo.');
   const file = ctx.env.drive.read(f.driveFileId);
   return { mimeType: file.mime, data: base64Encode(file.bytes) };
+}
+
+/**
+ * W121: a report's photos, up to 12 per call, as Drive previews about `px` on the long side (smaller
+ * and fetched in parallel); the photo itself when Drive has no preview yet. One photo failing does not
+ * fail the others.
+ */
+export function getMany(ctx: Ctx, raw: unknown): FileGetManyResult {
+  const p = fileGetManyPayload.parse(raw);
+  const me = ctx.requireUser();
+  const table = Table.of(ctx.env, 'FILES', 'attachmentId');
+  const rows = p.attachmentIds.map((id) => {
+    const f = table.lookup(id);
+    if (!f || !f.driveFileId) return { id, error: 'NOT_FOUND' };
+    if (f.ownerId !== me.id && !can(me.role, 'surveyDownload')) return { id, error: 'FORBIDDEN' };
+    return { id, driveId: f.driveFileId };
+  });
+  const ok = rows.filter((r): r is { id: string; driveId: string } => 'driveId' in r);
+  let previews: ({ mime: string; bytes: Uint8Array } | null)[] = [];
+  try {
+    previews = ctx.env.drive.thumbnails(ok.map((r) => r.driveId), p.px);
+  } catch {
+    previews = ok.map(() => null);
+  }
+  const byId = new Map(ok.map((r, k) => [r.id, previews[k] ?? null]));
+  return {
+    photos: rows.map((r) => {
+      if (!('driveId' in r)) return { attachmentId: r.id, error: r.error };
+      try {
+        const file = byId.get(r.id) ?? ctx.env.drive.read(r.driveId as string);
+        return { attachmentId: r.id, mimeType: file.mime, data: base64Encode(file.bytes) };
+      } catch (e) {
+        return { attachmentId: r.id, error: e instanceof Error ? e.message.slice(0, 200) : 'READ_FAILED' };
+      }
+    }),
+  };
 }
 
 /**
