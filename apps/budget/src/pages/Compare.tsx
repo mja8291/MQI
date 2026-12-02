@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { useParams, useSearchParams } from 'react-router';
 import { compareScenarios, runBudget } from '@mqi/shared';
 import type { CompareRow } from '@mqi/shared';
 import { useCycleCampuses, useData } from '../lib/data';
