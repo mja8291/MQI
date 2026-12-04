@@ -1,7 +1,9 @@
 import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 import { BAND_COLOR } from "@/lib/scoring";
-import { ratingBand, unsafeLevel } from "@mqi/shared";
+import { observedFromItems, pendingReview, ratingBand, rulingKind, unsafeLevel } from "@mqi/shared";
+import type { SafetyRuling } from "@mqi/shared";
+import { PendingChip, RulingForm, RulingNote, StatusBadge } from "./HocoReview";
 import type { CapturedSchool } from "@/lib/data/mock-dashboard";
 import { downloadSurveyExcel, downloadSurveyMinorPdf, downloadSurveyPdf } from "@/lib/export/submitted";
 
@@ -81,7 +83,7 @@ function MajorMinor({ major, minor, open }: { major: number | null; minor: numbe
 }
 
 /** W67: the score and Safe/Unsafe, one above the other, so the campus name gets the width. */
-function ScoreStack({ overall, band, unsafeItems }: { overall: number; band: string; unsafeItems?: string[] }) {
+function ScoreStack({ overall, band, unsafeItems, ruling }: { overall: number; band: string; unsafeItems?: string[]; ruling?: SafetyRuling }) {
   return (
     <span data-testid="score-stack" className="flex flex-col items-center gap-1 shrink-0">
       <span
@@ -90,7 +92,8 @@ function ScoreStack({ overall, band, unsafeItems }: { overall: number; band: str
       >
         {Math.round(overall)}% · {band}
       </span>
-      <SafetyBadge items={unsafeItems} />
+      {/* W123: HOCO's ruling, where there is one, is the status shown (mild when it ruled the Unsafe out). */}
+      {ruling ? <StatusBadge observed={observedFromItems(unsafeItems)} ruling={ruling} /> : <SafetyBadge items={unsafeItems} />}
     </span>
   );
 }
@@ -112,12 +115,12 @@ function SafetyBadge({ items }: { items?: string[] }) {
 }
 
 /** v2 (W65): the unsafe reasons in red, two lines at most until "more" is tapped. */
-function UnsafeReasons({ items }: { items?: string[] }) {
+function UnsafeReasons({ items, muted }: { items?: string[]; /** W123: ruled out or downgraded by HOCO: kept on record, in a mild colour. */ muted?: boolean }) {
   const [open, setOpen] = useState(false);
   if (!items?.length) return null;
   const text = items.join(", ");
   return (
-    <div className="text-[11px] font-semibold text-band-poor leading-snug">
+    <div data-testid="unsafe-reasons" className={`text-[11px] leading-snug ${muted ? "text-ink-faint" : "font-semibold text-band-poor"}`}>
       <span className={open ? "" : "line-clamp-2"}>Unsafe: {text}</span>
       {text.length > 70 ? (
         <button type="button" onClick={() => setOpen((o) => !o)} className="underline font-semibold">
@@ -136,10 +139,14 @@ const when = (iso: string) =>
       })
     : "—";
 
-export function SchoolRow({ school }: { school: CapturedSchool }) {
+export function SchoolRow({ school, reviewMode, onRuled }: { school: CapturedSchool; /** W123: Verifier, or Admin with HOCO consultation on. */ reviewMode?: boolean; onRuled?: () => void }) {
   // W53: a campus surveyed more than once lists every survey, not only the latest.
   const [open, setOpen] = useState(false);
   const [details, setDetails] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
+  const observed = observedFromItems(school.unsafeItems);
+  const ruling = school.ruling;
+  const pending = pendingReview(observed, ruling);
   const others = school.earlier ?? [];
   return (
     <div className="border-b border-border">
@@ -170,13 +177,35 @@ export function SchoolRow({ school }: { school: CapturedSchool }) {
             </button>
           ) : null}
           <MajorMinor major={school.major} minor={school.minor} open={details} />
-          <UnsafeReasons items={school.unsafeItems} />
+          <UnsafeReasons items={school.unsafeItems} muted={ruling ? rulingKind(ruling) === "downgraded" : false} />
+          {ruling ? <RulingNote ruling={ruling} /> : null}
+          {reviewMode ? (
+            <div className="mt-0.5 flex flex-wrap items-center gap-2">
+              {pending ? <PendingChip /> : null}
+              <button type="button" onClick={() => setReviewing((v) => !v)} className="text-[11.5px] font-semibold text-brand-deep underline">
+                {reviewing ? "Close review" : ruling ? "Change HOCO ruling" : "HOCO review"}
+              </button>
+            </div>
+          ) : null}
         </div>
-        <ScoreStack overall={school.overall} band={school.band} unsafeItems={school.unsafeItems} />
+        <ScoreStack overall={school.overall} band={school.band} unsafeItems={school.unsafeItems} ruling={ruling} />
         {school.surveyId ? (
           <Downloads surveyId={school.surveyId} name={school.name} />
         ) : null}
       </div>
+      {reviewMode && reviewing ? (
+        <RulingForm
+          campusId={school.schoolId}
+          name={school.name}
+          observed={observed}
+          ruling={ruling}
+          onDone={() => {
+            setReviewing(false);
+            onRuled?.();
+          }}
+          onCancel={() => setReviewing(false)}
+        />
+      ) : null}
       {open
         ? others.map((e) => (
             <div

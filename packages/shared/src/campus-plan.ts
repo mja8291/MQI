@@ -1,5 +1,6 @@
 import type { CampusBreakup, CampusBreakupCore, CampusBreakupCount, CampusBreakupRegion, CapturedSchool, OutsideScopeCampus } from './api';
-import { unsafeLevel } from './safety-levels';
+import { effectiveLevel, observedFromItems, observedFromPlan } from './safety-review';
+import type { SafetyRuling } from './safety-review';
 import type { School } from './types';
 
 /**
@@ -122,18 +123,45 @@ function surveyKey(appSchools: readonly School[]): (s: CapturedSchool) => { scho
   return (s) => ({ schoolId: (idsOfCampus.get(s.schoolId) ?? [s.schoolId]).join(' | '), name: s.name });
 }
 
-export function campusBreakup(plan: readonly PlanCampus[], captured: readonly CapturedSchool[], appSchools: readonly School[] = []): CampusBreakup {
+/**
+ * W123: the App campus (Campus ID) of a plan campus — by its units' School IDs, else its name or another
+ * name — so HOCO's rulings, kept by Campus ID, reach the plan's campuses. '' when the App's list lacks it.
+ */
+export function planCampusIds(appSchools: readonly School[]): (c: PlanCampus) => string {
+  const byUnit = new Map<string, string>();
+  const byName = new Map<string, string>();
+  for (const a of appSchools) {
+    for (const id of unitSchoolIds(a)) if (!byUnit.has(id)) byUnit.set(id, a.schoolId);
+    for (const n of [a.name, ...(a.otherNames ?? [])].map(normName)) if (n && !byName.has(n)) byName.set(n, a.schoolId);
+  }
+  return (c) => {
+    for (const id of c.ids) {
+      const hit = byUnit.get(id);
+      if (hit) return hit;
+    }
+    return byName.get(normName(c.name)) ?? '';
+  };
+}
+
+export function campusBreakup(
+  plan: readonly PlanCampus[],
+  captured: readonly CapturedSchool[],
+  appSchools: readonly School[] = [],
+  /** W123: HOCO rulings in force, by Campus ID. */
+  rulings: Readonly<Record<string, SafetyRuling>> = {},
+): CampusBreakup {
   const find = planIndex(plan);
   const key = surveyKey(appSchools);
   const regionOf = (s: CapturedSchool) => find(key(s))?.region || s.region;
   const regions = [...new Set(plan.map((c) => c.region).filter(Boolean))].sort();
-  const core = breakupCore(plan, captured, appSchools);
+  const core = breakupCore(plan, captured, appSchools, rulings);
   const perRegion: Record<string, CampusBreakupCore> = {};
   for (const region of regions)
     perRegion[region] = breakupCore(
       plan.filter((c) => c.region === region),
       captured.filter((s) => regionOf(s) === region),
       appSchools,
+      rulings,
     );
   const byRegion: CampusBreakupRegion[] = regions.map((region) => {
     const r = perRegion[region]!;
@@ -154,7 +182,7 @@ export function campusBreakup(plan: readonly PlanCampus[], captured: readonly Ca
   return { ...core, byRegion, regions: perRegion };
 }
 
-function breakupCore(plan: readonly PlanCampus[], captured: readonly CapturedSchool[], appSchools: readonly School[]): CampusBreakupCore {
+function breakupCore(plan: readonly PlanCampus[], captured: readonly CapturedSchool[], appSchools: readonly School[], rulings: Readonly<Record<string, SafetyRuling>>): CampusBreakupCore {
   const find = planIndex(plan);
   const key = surveyKey(appSchools);
   const ecosWith = (cats: readonly PlanCategory[]) => new Set(plan.filter((c) => c.eCompoundNo && cats.includes(c.category as PlanCategory)).map((c) => c.eCompoundNo));
@@ -163,8 +191,14 @@ function breakupCore(plan: readonly PlanCampus[], captured: readonly CapturedSch
   const inLast5 = ecosWith(['Last 5 Year Exemption', 'Survey with App']).size;
   const inApp = ecosWith(['Survey with App']).size;
   const of = (cat: PlanCategory) => plan.filter((c) => c.category === cat);
-  const isSafe = (c: PlanCampus) => /^safe$/i.test(c.assessment);
-  const isUnsafe = (c: PlanCampus) => /^unsafe$/i.test(c.assessment);
+  // W123: HOCO's ruling, where there is one, decides Safe or Unsafe.
+  const campusIdOf = planCampusIds(appSchools);
+  const rulingOf = (c: PlanCampus) => {
+    const id = campusIdOf(c);
+    return id ? rulings[id] : undefined;
+  };
+  const isUnsafe = (c: PlanCampus) => effectiveLevel(observedFromPlan(c.assessment), rulingOf(c)) !== null;
+  const isSafe = (c: PlanCampus) => !isUnsafe(c) && (Boolean(rulingOf(c)) || /^safe$/i.test(c.assessment));
 
   // Surveyed with the app: the dashboard's campuses (latest real survey each), matched to the plan.
   const surveyed = new Map<PlanCampus, CapturedSchool>();
@@ -175,7 +209,11 @@ function breakupCore(plan: readonly PlanCampus[], captured: readonly CapturedSch
       if (!surveyed.has(c)) surveyed.set(c, s);
     } else outside.push({ name: s.name, schoolId: s.schoolId, region: c?.region || s.region, category: c?.category || 'Not in the plan' });
   }
-  const appUnsafe = (c: PlanCampus) => Boolean(surveyed.get(c)?.unsafeItems?.length);
+  const levelOf = (c: PlanCampus) => {
+    const s = surveyed.get(c);
+    return s ? effectiveLevel(observedFromItems(s.unsafeItems), s.ruling) : null;
+  };
+  const appUnsafe = (c: PlanCampus) => levelOf(c) !== null;
   const withApp = of('Survey with App');
   const surveyedList = withApp.filter((c) => surveyed.has(c));
 
@@ -197,9 +235,10 @@ function breakupCore(plan: readonly PlanCampus[], captured: readonly CapturedSch
       surveyed: surveyedList.length,
       surveyedUnsafe: surveyedList.filter(appUnsafe).length,
       // W74: of those, Critically Unsafe (Soundness, ceiling cracks, Column).
-      surveyedCritical: surveyedList.filter((c) => unsafeLevel(surveyed.get(c)?.unsafeItems) === 'critical').length,
+      surveyedCritical: surveyedList.filter((c) => levelOf(c) === 'critical').length,
       surveyedSafe: surveyedList.filter((c) => !appUnsafe(c)).length,
       remaining: withApp.length - surveyedList.length,
+      hocoUnsafeNotSurveyed: withApp.filter((c) => !surveyed.has(c) && effectiveLevel('none', rulingOf(c)) !== null).length,
       eCompoundsVisited: new Set(surveyedList.map((c) => c.eCompoundNo).filter(Boolean)).size,
       notInAppList: notInAppList.length,
       notInAppListCampuses: notInAppList.map((c) => ({ name: c.name, region: c.region, eCompoundNo: c.eCompoundNo })),

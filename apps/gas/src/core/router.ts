@@ -8,6 +8,7 @@ import { AppError, fail } from './errors';
 import * as files from './files';
 import type { Env } from './ports';
 import * as reads from './reads';
+import * as safety from './safety';
 import * as sync from './sync';
 import { Table } from './system';
 import { withLock } from './lock';
@@ -63,6 +64,7 @@ const ROUTES: Record<ActionName, Route> = {
   'budget.cycle.save': { handler: (c, p) => withLock(c, () => budget.saveCycle(c, p)), permission: 'budget' },
   'budget.scenario.save': { handler: (c, p) => withLock(c, () => budget.saveScenario(c, p)), permission: 'budget' },
   'budget.scenario.delete': { handler: (c, p) => withLock(c, () => budget.deleteScenario(c, p)), permission: 'budget' },
+  'safety.rule': { handler: safety.rule, permission: 'safetyReview' },
   'budget.zones.save': { handler: (c, p) => withLock(c, () => budget.saveZones(c, p)), permission: 'budget' },
   // W107: the Minor defects page, open without sign-in (PUBLIC_ACTIONS).
   'public.minorDefects': { handler: (c) => reads.minorDefectsPublic(c) },

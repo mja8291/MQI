@@ -1,5 +1,5 @@
-import { base64Encode, publicPhotoPayload, minorDefects, ATTACHMENTS_TAB, campusDetail, campusTracker, MAINTENANCE_COLUMNS, campusDetailsPayload, reportCampus, summarizeMaintenance, CAMPUS_ADDITIONS_TAB, applyCampusAdditions, PLAN_TAB, RM_PLAN_TAB, campusBreakup, markRmPlanned, parsePlan, rmPlanIds, RESPONSES_TAB, SHARED_LOCATION_TYPES, cellCondition, isUnsafe, migrateLocationType, rubricGroupsForLocation, siblingExternalPayload, buildDashboard, DASHBOARD_COLUMNS, exportRowsPayload, foundSurveyFromRows, parseSchools, surveyGetPayload } from '@mqi/shared';
-import type { FileGetResult, MinorDefectsResult, ExportSummaryResult, PlanCampus, LastMaintenance, ReportCampus, Condition, DashboardData,ExportRowsResult, FoundSurvey, LocationType, SchoolsResult, SharedLocation, SiblingExternalResult } from '@mqi/shared';
+import { SAFETY_RULINGS_TAB, parseRulings, planCampusIds, base64Encode, publicPhotoPayload, minorDefects, ATTACHMENTS_TAB, campusDetail, campusTracker, MAINTENANCE_COLUMNS, campusDetailsPayload, reportCampus, summarizeMaintenance, CAMPUS_ADDITIONS_TAB, applyCampusAdditions, PLAN_TAB, RM_PLAN_TAB, campusBreakup, markRmPlanned, parsePlan, rmPlanIds, RESPONSES_TAB, SHARED_LOCATION_TYPES, cellCondition, isUnsafe, migrateLocationType, rubricGroupsForLocation, siblingExternalPayload, buildDashboard, DASHBOARD_COLUMNS, exportRowsPayload, foundSurveyFromRows, parseSchools, surveyGetPayload } from '@mqi/shared';
+import type { SafetyRuling, FileGetResult, MinorDefectsResult, ExportSummaryResult, PlanCampus, LastMaintenance, ReportCampus, Condition, DashboardData,ExportRowsResult, FoundSurvey, LocationType, SchoolsResult, SharedLocation, SiblingExternalResult } from '@mqi/shared';
 import type { Ctx } from './context';
 import { fail } from './errors';
 import { Table } from './system';
@@ -182,9 +182,37 @@ export function publicPhoto(ctx: Ctx, raw: unknown): FileGetResult {
   return out;
 }
 
+/** W123: the HOCO rulings in force, by Campus ID ({} while the tab is missing). */
+export function safetyRulings(ctx: Ctx): Record<string, SafetyRuling> {
+  const header = ctx.env.responses.header(SAFETY_RULINGS_TAB);
+  const last = ctx.env.responses.lastRow(SAFETY_RULINGS_TAB);
+  if (!header || last < 2) return {};
+  return parseRulings(ctx.env.responses.readRows(SAFETY_RULINGS_TAB, 2, last - 1).map((cells) => toRow(header, cells)));
+}
+
+/**
+ * W123: HOCO's rulings ride on the dashboard: on each surveyed campus, as a map (campuses not surveyed
+ * included), and in the breakup's Safe/Unsafe counts. The plan's "Done without App" campuses come along
+ * for the Verifier's review list.
+ */
 function withBreakup(ctx: Ctx, d: DashboardData): DashboardData {
   const plan = planCampuses(ctx);
-  return plan.length ? { ...d, breakup: campusBreakup(plan, d.schools, schools(ctx).schools) } : d;
+  const rulings = safetyRulings(ctx);
+  const appSchools = schools(ctx).schools;
+  const withRulings: DashboardData = {
+    ...d,
+    schools: d.schools.map((s) => (rulings[s.schoolId] ? { ...s, ruling: rulings[s.schoolId] } : s)),
+    ...(Object.keys(rulings).length ? { rulings } : {}),
+  };
+  if (!plan.length) return withRulings;
+  const campusIdOf = planCampusIds(appSchools);
+  return {
+    ...withRulings,
+    breakup: campusBreakup(plan, withRulings.schools, appSchools, rulings),
+    doneWithoutAppCampuses: plan
+      .filter((c) => c.category === 'Done without App')
+      .map((c) => ({ campusId: campusIdOf(c), name: c.name, region: c.region, assessment: c.assessment })),
+  };
 }
 
 export function dashboard(ctx: Ctx): DashboardData {

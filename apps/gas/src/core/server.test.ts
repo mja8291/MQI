@@ -950,3 +950,54 @@ describe('W111 direct upload to Drive, rescue, daily reminder', () => {
     expect(toAdmin!.to).toBe('admin@tcf.test');
   });
 });
+
+describe('W123 HOCO rulings on Unsafe status', () => {
+  const rule = (session: string, campusId: string, status: string, remark = 'Checked on site by HOCO') => call('safety.rule', { campusId, status, remark }, session);
+
+  test('a Verifier rules a surveyed campus Safe: it counts Safe, the observation stays on record, withdrawing restores it', () => {
+    ok(push(login('surveyor@tcf.test'), makeSurvey())); // campus 947, Roof Screeding Unsafe (Partially Unsafe)
+    const v = login('verifier@tcf.test');
+    expect(code(rule(v, '947', 'safe'))).toBe('ok');
+    let d = ok(call<DashboardData>('dashboard.get', {}, v));
+    const s = d.schools.find((x) => x.schoolId === '947')!;
+    expect(s.unsafeItems).toEqual(['Roof Screeding/roof drainage']);
+    expect(s.ruling).toMatchObject({ status: 'safe', observed: 'partial', remark: 'Checked on site by HOCO', by: 'Dev Verifier' });
+    expect(d.breakup?.withApp).toMatchObject({ surveyed: 1, surveyedUnsafe: 0, surveyedSafe: 1 });
+    expect(code(rule(v, '947', 'withdraw', ''))).toBe('ok');
+    d = ok(call<DashboardData>('dashboard.get', {}, v));
+    expect(d.schools.find((x) => x.schoolId === '947')!.ruling).toBeUndefined();
+    expect(d.breakup?.withApp).toMatchObject({ surveyedUnsafe: 1, surveyedSafe: 0 });
+    // The log keeps every decision.
+    expect(env.responses.lastRow('HOCO Safety Rulings')).toBe(3);
+  });
+
+  test('a campus not surveyed is marked Critically Unsafe directly; it stays pending survey in the totals', () => {
+    const v = login('verifier@tcf.test');
+    ok(rule(v, '948', 'critical'));
+    const d = ok(call<DashboardData>('dashboard.get', {}, v));
+    expect(d.rulings?.['948']).toMatchObject({ status: 'critical', observed: 'none', name: 'OGS Trust Campus II' });
+    expect(d.breakup?.withApp).toMatchObject({ surveyed: 0, remaining: 3, hocoUnsafeNotSurveyed: 1 });
+  });
+
+  test('a Done without App campus follows the ruling', () => {
+    const v = login('verifier@tcf.test');
+    const d0 = ok(call<DashboardData>('dashboard.get', {}, v));
+    const unsafe = d0.doneWithoutAppCampuses?.find((c) => c.assessment === 'Unsafe');
+    expect(unsafe).toBeDefined();
+    expect(unsafe!.campusId).not.toBe('');
+    ok(rule(v, unsafe!.campusId, 'safe'));
+    const d = ok(call<DashboardData>('dashboard.get', {}, v));
+    expect(d.breakup?.doneWithoutApp).toMatchObject({ safe: 2, unsafe: 0 });
+    expect(d.rulings?.[unsafe!.campusId]?.observed).toBe('unsafe');
+  });
+
+  test('only Verifiers and Admins may rule; a remark is required; the campus must be in the list', () => {
+    expect(code(rule(login('surveyor@tcf.test'), '947', 'safe'))).toBe('FORBIDDEN');
+    expect(code(rule(login('reviewer@tcf.test'), '947', 'safe'))).toBe('FORBIDDEN');
+    expect(code(rule(login('costs@tcf.test'), '947', 'safe'))).toBe('FORBIDDEN');
+    const admin = login('admin@tcf.test');
+    expect(code(rule(admin, '947', 'safe', ''))).toBe('VALIDATION');
+    expect(code(rule(admin, 'no-such-campus', 'safe'))).toBe('VALIDATION');
+    expect(code(rule(admin, '947', 'partial'))).toBe('ok');
+  });
+});

@@ -1,5 +1,5 @@
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { breakupView, ratingBand } from "@mqi/shared";
 import { BAND_COLOR } from "@/lib/scoring";
@@ -17,6 +17,8 @@ import type { DashboardData } from "@/lib/sheets/dashboard";
 import { api, isAuthError } from "@/lib/api";
 import { getMeta, setMeta } from "@/lib/offline/db";
 import { downloadAllResponses } from "@/lib/export/submitted";
+import { useAuth } from "@/lib/auth/client";
+import { HocoMarkedNotSurveyed, HocoReviewPanel, HocoSwitch, useHocoMode } from "@/components/dashboard/HocoReview";
 
 const FILTERS: ("All" | RatingBand)[] = ["All", "Excellent", "Good", "Average", "Poor"];
 const BANDS: RatingBand[] = ["Excellent", "Good", "Average", "Poor"];
@@ -42,10 +44,11 @@ export default function DashboardPage() {
   const [query, setQuery] = useState("");
   const [exportingAll, setExportingAll] = useState(false);
   const [stale, setStale] = useState(false);
+  // W123: HOCO review tools for a Verifier, and for an Admin with HOCO consultation switched on.
+  const { user } = useAuth();
+  const hoco = useHocoMode(user?.role);
 
-  useEffect(() => {
-    // Last copy first (works offline, as v1's cached /api/dashboard did), then the server's.
-    void getMeta<DashboardData>("dashboard").then((cached) => cached && setData((d) => d ?? cached));
+  const load = useCallback(() => {
     api<DashboardData>("dashboard.get")
       .then((fresh) => {
         setData(fresh);
@@ -57,6 +60,12 @@ export default function DashboardPage() {
         else setStale(true);
       });
   }, []);
+
+  useEffect(() => {
+    // Last copy first (works offline, as v1's cached /api/dashboard did), then the server's.
+    void getMeta<DashboardData>("dashboard").then((cached) => cached && setData((d) => d ?? cached));
+    load();
+  }, [load]);
 
   const regions = useMemo(
     () => [...new Set([...Object.keys(data?.breakup?.regions ?? {}), ...(data?.byRegion ?? []).map((r) => r.region)])].filter(Boolean).sort(),
@@ -120,6 +129,7 @@ export default function DashboardPage() {
                 ? `Report of ${new Date(data.generatedAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}`
                 : "Report"}
             </span>
+            {hoco.canSwitch ? <HocoSwitch on={hoco.on} setOn={hoco.setOn} /> : null}
             <label className="flex items-center gap-1.5 text-[12px] text-ink-soft">
               Region
               <select
@@ -199,6 +209,9 @@ export default function DashboardPage() {
             data.byRegion.filter((r) => !region || r.region === region).map((r) => <RegionRow key={r.region} {...r} />)
           )}
 
+          {hoco.on ? <HocoReviewPanel data={data} region={region} onChanged={load} /> : null}
+          <HocoMarkedNotSurveyed data={data} region={region} />
+
           <Heading sub={`${fmt(listed.length)} shown`}>Schools captured</Heading>
           <input
             type="search"
@@ -211,7 +224,7 @@ export default function DashboardPage() {
           {listed.length === 0 ? (
             <p className="text-xs text-ink-faint py-3">{query.trim() ? `No campus matches "${query.trim()}".` : "No schools match this filter."}</p>
           ) : (
-            listed.map((s) => <SchoolRow key={s.schoolId} school={s} />)
+            listed.map((s) => <SchoolRow key={s.schoolId} school={s} reviewMode={hoco.on} onRuled={load} />)
           )}
           <div className="h-6" />
         </>

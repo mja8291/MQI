@@ -21,6 +21,8 @@ export const DEV_USERS = [
   { email: 'reviewer@tcf.test', name: 'Dev Reviewer', role: 'REVIEWER' },
   // R&M Budget site (Build 1).
   { email: 'costs@tcf.test', name: 'Dev Cost Manager', role: 'COST_MANAGER' },
+  // W123: HOCO rulings on Unsafe status.
+  { email: 'verifier@tcf.test', name: 'Dev Verifier', role: 'VERIFIER' },
 ] as const;
 
 /** R&M Budget: a small SMS 2026 tab (one row per school unit), matching the sample school list. */

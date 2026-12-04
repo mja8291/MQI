@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Role } from './permissions';
 import { ROLES } from './permissions';
+import type { SafetyRuling } from './safety-review';
 import { attachmentSchema, submittedSurveySchema } from './survey';
 import type { LocationType, RatingBand, RubricItem, School } from './types';
 import type { DrillingCheck, SiteChecks } from './types';
@@ -315,6 +316,8 @@ export interface CapturedSchool {
   earlier?: EarlierSurvey[];
   /** v2 (W56): items marked Unsafe anywhere in the survey (Wall Unsafe alone doesn't count), e.g. ["Column"]. */
   unsafeItems?: string[];
+  /** W123: HOCO's ruling on this campus, in force over the survey's observation (absent: none). */
+  ruling?: SafetyRuling;
 }
 
 export interface EarlierSurvey {
@@ -344,6 +347,10 @@ export interface DashboardData {
   breakup?: CampusBreakup;
   /** v2 (W65): when the server built these figures (the dashboard is cached for up to 5 minutes). */
   generatedAt?: string;
+  /** W123: HOCO rulings in force, by Campus ID (campuses not surveyed included). */
+  rulings?: Record<string, SafetyRuling>;
+  /** W123: the Campus Survey Plan's "Done without App" campuses, for HOCO review (campusId '' when not in the App's campus list). */
+  doneWithoutAppCampuses?: { campusId: string; name: string; region: string; assessment: string }[];
 }
 
 export interface CampusBreakupCount {
@@ -379,6 +386,8 @@ export interface CampusBreakupCore {
     eCompoundsVisited: number;
     /** Campuses to survey that the app's campus list doesn't have, so they can't be picked yet. */
     notInAppList: number;
+    /** W123: campuses still to survey that HOCO marked Unsafe (counted in remaining, not in the assessed totals). */
+    hocoUnsafeNotSurveyed?: number;
     /** v2 (W65): those campuses. */
     notInAppListCampuses?: { name: string; region: string; eCompoundNo: string }[];
   };
@@ -449,6 +458,17 @@ export interface AdminUser {
   lastLoginAt: string;
 }
 export const userIdPayload = z.object({ userId: z.string().max(64) });
+/** W123: HOCO's ruling on one campus ("withdraw" removes the ruling in force). */
+export const safetyRulePayload = z.object({
+  campusId: z.string().trim().min(1).max(64),
+  status: z.enum(['critical', 'partial', 'safe', 'withdraw']),
+  remark: z.string().trim().max(500).default(''),
+});
+export type SafetyRulePayload = z.infer<typeof safetyRulePayload>;
+export interface SafetyRuleResult {
+  ruling: SafetyRuling | null;
+}
+
 export const approvePayload = z.object({ userId: z.string().max(64), role: z.enum(ROLES) });
 export interface IssuePasswordResult {
   temporaryPassword: string;
@@ -521,6 +541,8 @@ export const ACTIONS = [
   'budget.scenario.save',
   'budget.scenario.delete',
   'budget.zones.save',
+  // W123: a Verifier (HOCO), or an Admin, rules on a campus's Unsafe status.
+  'safety.rule',
   // W107: the Minor defects page (no sign-in): campuses' minor defects, and only their photos.
   'public.minorDefects',
   'public.photo',

@@ -180,7 +180,7 @@ export function campuses(ctx: Ctx, raw: unknown): BudgetCampusesResult {
   if (!row) return fail('NOT_FOUND', 'Budget cycle not found.');
   const cycle = toCycle(row);
   const d = dashboard(ctx);
-  const { campuses: joined, summary } = joinCampusSurveys(master, d.schools, { from: cycle.surveyFrom, to: cycle.surveyTo });
+  const { campuses: joined, summary } = joinCampusSurveys(master, d.schools, { from: cycle.surveyFrom, to: cycle.surveyTo }, d.rulings);
   // W92: campuses on the R&M Plan 2026-27 list, exactly as the App marks them for the BOQ reminder (W64/W68).
   const planned = new Set(fullSchools(ctx).schools.filter((x) => x.rmPlanned).map((x) => x.schoolId));
   // W96: each campus's Campus Survey Plan category (same matching as the dashboard: shared School ID, else name).

@@ -1,5 +1,6 @@
 import type { CapturedSchool } from '../api';
-import { unsafeLevel } from '../safety-levels';
+import { effectiveLevel, observedFromItems } from '../safety-review';
+import type { ObservedSafety, SafetyRuling } from '../safety-review';
 import type { BudgetCampus, ScenarioConfig } from './types';
 
 /** Interim campus master: the MQI Spreadsheet's SMS 2026 tab (one row per school unit). */
@@ -105,6 +106,8 @@ export function joinCampusSurveys(
   master: readonly CampusMaster[],
   captured: readonly CapturedSchool[],
   window: { from: string; to: string },
+  /** W123: HOCO rulings in force, by Campus ID: they decide the Unsafe tier, surveyed or not. */
+  rulings: Readonly<Record<string, SafetyRuling>> = {},
 ): { campuses: BudgetCampus[]; summary: ImportSummary } {
   const inWindow = (date: string) => {
     const d = surveyDay(date);
@@ -133,7 +136,7 @@ export function joinCampusSurveys(
       buildDonor: m.buildDonor,
       score: s ? s.overall : null,
       band: s ? s.band : null,
-      unsafe: s ? unsafeLevel(s.unsafeItems) : null,
+      unsafe: budgetUnsafe(s ? observedFromItems(s.unsafeItems) : 'none', rulings[m.campusId]),
       ...(s ? { surveyId: s.surveyId, surveyDate: surveyDay(s.date) } : {}),
     };
   });
@@ -146,6 +149,12 @@ export function joinCampusSurveys(
       surveyedNotInMaster: [...latest.keys()].filter((id) => !ids.has(id)).length,
     },
   };
+}
+
+/** W123: the budget's two Unsafe tiers (HOCO's ruling first); a plan "Unsafe" with no level never reaches here. */
+function budgetUnsafe(observed: ObservedSafety, ruling: SafetyRuling | undefined): 'critical' | 'partial' | null {
+  const level = effectiveLevel(observed, ruling);
+  return level === 'unsafe' ? 'critical' : level;
 }
 
 /** FY 2026-27 budget (last year), for reference beside the new categories. Rs M. */
