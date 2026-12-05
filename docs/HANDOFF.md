@@ -1,7 +1,7 @@
 # MQI v2 — Handoff for a new Claude session
 
-Written 2026-11-11 after **W66**; updated 2026-11-14 after **W72**, 2026-11-17 after **W76**, 2026-11-21 after **W84**, 2026-11-23 after **W90**, 2026-11-29 after **W110** and again 2026-11-29 after **W112** (W111 commit `168bbf3`; W112 committed with this update; all on `main`).
-Read this first, then `README.md`, then the newest rows of `docs/parity-notes.md` (one row per work item W1–W112; it is the project's change log and decision record). The R&M Budget site (W78, reworked W91–W103) has its own note: `docs/rm-budget.md` (written at W78; the W91–W103 changes are in `parity-notes.md` and in §3 below).
+Written 2026-11-11 after **W66**; updated 2026-11-14 after **W72**, 2026-11-17 after **W76**, 2026-11-21 after **W84**, 2026-11-23 after **W90**, 2026-11-29 after **W110** again 2026-11-29 after **W112**, and 2026-12-05 after **W124** (last commit `c0cb694`; all on `main`).
+Read this first, then `README.md`, then the newest rows of `docs/parity-notes.md` (one row per work item W1–W124; it is the project's change log and decision record). The R&M Budget site (W78, reworked W91–W103 and W116–W120) has its own note: `docs/rm-budget.md` (written at W78; the W91–W103 and W116–W120 changes are in `parity-notes.md` and in §3 below).
 
 ---
 
@@ -18,9 +18,9 @@ Read this first, then `README.md`, then the newest rows of `docs/parity-notes.md
 
 | | Web | API (Apps Script deployment ID, same URL every deploy) | Current version |
 |---|---|---|---|
-| Production | https://tcfmqi.web.app | `AKfycbzTivMQLta6b4lNEjuiFFanlNN6f6A5RxYEhnN2rATS_Ey4ZivBgVfZ-c_3dzOUZYa3` | API @45 (rubric 2026-11-18) |
-| Staging | https://tcfmqi-staging.web.app | `AKfycbwsqkM66cHVFVslpJfrRCpUP9GxCoDfRtq2dI1IOh_LFtncjHkwIrerl4ieNwLnIYGHhg` | API @45 (rubric 2026-11-18) |
-| R&M Budget (W78) | https://tcfmqi-budget.web.app (staging https://tcfmqi-budget-staging.web.app) | same API as above | Cost Managers and Admins only (Reviewers see "under construction", W91); no service worker |
+| Production | https://tcfmqi.web.app | `AKfycbzTivMQLta6b4lNEjuiFFanlNN6f6A5RxYEhnN2rATS_Ey4ZivBgVfZ-c_3dzOUZYa3` | API @49 (rubric 2026-11-18) |
+| Staging | https://tcfmqi-staging.web.app | `AKfycbwsqkM66cHVFVslpJfrRCpUP9GxCoDfRtq2dI1IOh_LFtncjHkwIrerl4ieNwLnIYGHhg` | API @49 (rubric 2026-11-18) |
+| R&M Budget (W78) | https://tcfmqi-budget.web.app (staging https://tcfmqi-budget-staging.web.app) | same API as above | Cost Managers and Admins only (Reviewers see "under construction", W91; Verifiers have no access); no service worker |
 | **Minor Defects Highlighted** (W107–W110) | https://tcfmqi.web.app/minor-defects | same API (`public.minorDefects`, `public.photo`) | **Open to anyone with the address, no sign-in** (the user chose a fully open page); for Operations staff |
 
 - Android: a Trusted Web Activity `app.web.mqi_app_tcf.pk` (v1's Play Store listing reused; see `android/README.md` and `apps/web/env/.env.production`). **Signing is done by the user, never by Claude.**
@@ -36,7 +36,7 @@ Read this first, then `README.md`, then the newest rows of `docs/parity-notes.md
 | Last Maintenance job sheet (engineering team, read only, W81) | `1EVrG7jv-J2U62yFceb-mc0IV_diZQxD5Y1Cg-t9WIqY` | first tab; the server reads 6 columns (Campus ID, Fiscal Year, Job Category, Status, Contractor, Assigned Engineer) |
 | R&M Budget (W78) | created by the server on first budget use (property `BUDGET_SPREADSHEET_ID`) | Cycles, Scenarios, Campus Master, Imports, Region Zones |
 
-Also in the MQI Spreadsheet: `SMS 2026` (campus master for the budget import, W78) and `App Campus List Additions` (W73; row "Add 10-S AES Lal Pir Campus (Secondary)" added W80).
+Also in the MQI Spreadsheet: `SMS 2026` (campus master for the budget import, W78), `App Campus List Additions` (W73; row "Add 10-S AES Lal Pir Campus (Secondary)" added W80) and `HOCO Safety Rulings` (W123; created by the server with the first ruling; one row per decision, the latest per Campus ID is in force, "withdrawn" removes it).
 
 **The user**: works in TCF's Engineering Department; an engineer, not a software developer. Write to them in plain words, keep answers short, and give clear yes/no decisions. They send requests as numbered lists, often with spreadsheets (`.xlsx`) or briefs (`.md`) from `D:\Working_Data\Downloads\`.
 
@@ -119,7 +119,7 @@ docs/             parity-notes.md (decision log per W item), migration/cutover/p
   3. **Straight to Google Drive (W111 B6):** `files.directStart` claims the photo and opens a one-time Drive resumable-upload link **with the App's Origin** (only `https://tcfmqi(-staging).web.app` or localhost); the phone PUTs the bytes to Google; `files.directDone` checks the Drive file's size and records it exactly as `files.upload` would (Files row, attachments-tab row, done). Proven on staging: a browser PUT to a link opened with the App's Origin is accepted; without the Origin it is refused. Hosting CSP `connect-src` includes `https://www.googleapis.com` (firebase.json, both sites). Any trouble (an old page still on the old CSP, a proxy, a Drive error) falls back to `files.upload` and the direct route rests an hour (`mqi-direct-upload-off`, logged once to ErrorLog).
   4. **With the App closed (W112, Chrome on Android incl. the Play app):** whenever work is left the page registers Background Sync tag `outbox`; Chrome wakes the service worker when there is a connection and **the worker runs the same sync engine itself** (sw.ts → `flushPendingSubmissions`) **only when no MQI window exists**; if any MQI window exists (on screen or in the background) it is told to send instead, so page and worker never work on the queue at once. Work still left and Chrome allows another try → the event fails so Chrome retries. **Periodic Background Sync** `mqi-periodic` (installed App): minInterval asked 1 h; Chrome wakes a site App at most about every 12 h. Not on iPhone.
   5. Seen by the surveyor (W111 A1/A2): "N photos are still on this phone, not yet sent" on Home and Sync Pending (counts photos of surveys whose answers haven't gone too), in the Sign-out warning, and the number on the app icon where allowed (`navigator.setAppBadge`: iPhone home-screen app with notifications, computers; not Android). **Send photos now** screen: keeps the phone awake (Screen Wake Lock), sends until nothing is left, shows "N still to send" / "No connection" / "Sending is slow" / "All photos sent".
-  6. Followed up by QA/QC: Manage users → Photos waiting more than a day (W90/W106/W108), now with **Rescue photos** per survey (W111): `files.rescue` stores the request (Script Property `rescue:<ownerId>`), `sync.pull` returns it to that phone (`rescue`), the phone resends every expected photo it still has (also ones it thought were sent; sent at once if the survey itself left the phone) and reports the rest; its answer ("N sent again · M not on the phone") comes back with `files.rescueDone` (Script Property `rescueStatus:<surveyId>`) and shows in the panel. Answered at the next background wake too.
+  6. **Automatic rescue (W122):** on every sync with signal (always on opening the App, when signal comes back and on Sync now; otherwise at most every 15 minutes) the phone asks `files.mine` which of its photos the server still expects and, per photo: queued → left; on the phone with its survey → queued again; on the phone but its survey has left → sent straight away, three at a time; not on the phone → `files.notOnPhone`. Its answer per survey goes to the admin panel (`files.rescueDone`) when something was found. **The admin Rescue button is gone**; the panel shows "Automatic rescue, phone answered …". Code: `rescuePhotos` in `lib/offline/sync.ts`. Before W122 (kept for older Apps): Manage users → Photos waiting more than a day (W90/W106/W108) had **Rescue photos** per survey (W111): `files.rescue` stores the request (Script Property `rescue:<ownerId>`), `sync.pull` returns it to that phone (`rescue`), the phone resends every expected photo it still has (also ones it thought were sent; sent at once if the survey itself left the phone) and reports the rest; its answer ("N sent again · M not on the phone") comes back with `files.rescueDone` (Script Property `rescueStatus:<surveyId>`) and shows in the panel. Answered at the next background wake too.
   7. **Daily reminder email (W111 A3):** `dailyPhotoReminder` (Apps Script time trigger, 9–10 am Pakistan time) emails each surveyor whose photos have waited over a day (their surveys, the three steps) and `ADMIN_EMAIL` a summary (`apps/gas/src/core/reminders.ts`). **Not active until the owner runs `installDailyReminder` once in each Apps Script project** (see §3 next steps). Manifest scopes added: `script.send_mail`, `script.scriptapp`.
   - **Still not possible:** sending from an **iPhone** with the App closed (no Background Sync in Safari). A phone notification ("tap to send") would need Firebase Cloud Messaging (about 2–3 days; offered, not ordered). A native Android app (Capacitor) is no longer needed after W112.
 
@@ -127,7 +127,7 @@ docs/             parity-notes.md (decision log per W item), migration/cutover/p
 
 ## 3. Status
 
-**Done and deployed (prod API @45, staging @45, both web apps; budget sites since W78, last W103):** W1–W112 (W112: web only). Highlights from the latest sessions:
+**Done and deployed (prod API @49, staging @49, both web apps; budget sites since W78, last W120):** W1–W124. Highlights from the latest sessions:
 
 | Item | What |
 |---|---|
@@ -179,6 +179,18 @@ docs/             parity-notes.md (decision log per W item), migration/cutover/p
 | W110 | "Minor Defects Highlighted" title and subtitle, no cards; rain spouts unclear and roof unclean first, then minor Safety photos |
 | W111 | **Photo sync batch:** photos straight to Google Drive with fallback (B6), smaller photos (A4), photos-waiting count, icon number and Sign-out warning (A2), **Send photos now** keep-awake screen (A1), **Rescue photos** from the admin panel, **daily reminder email** (A3, needs the owner's one-time install) |
 | W112 | **Sending with the App closed** (Chrome on Android, the Play app too): Background Sync wakes the service worker, which sends the queue itself; Periodic Background Sync as a twice-a-day safety net |
+| W113 | Manage users: a new temporary password shows **in that user's row** (it showed at the top of the page, out of sight) |
+| W114 | Photo upload: an empty server answer is retried as a busy server (was a crash "reading 'done'") and logged with the call's name; direct-upload calls wait 90 s |
+| W115 | Minor defects page: each campus row opens with **Show more** and folds back with **Show less** |
+| W116 | Budget: section B "R&M Plan siblings" removed; only siblings of shortlisted campuses are costed (`rmPlanSiblings` kept in the schema, retired) |
+| W117 | **Budget site in the manner of Odoo:** sticky control panel, stat buttons, List / Cards / Chart views of the categories, budget make-up bar, regions folding by zone, Settings section menu (`apps/budget/src/components/odoo.tsx`) |
+| W118 | **Budget cut order:** across Main Stream, every Good campus first, then Average, then Poor (highest MQI first in each), each with its e-compound siblings; Unsafe never. **Implement / Revert** button (`budgetCutApplied`; greys the Main Stream and sibling tables). "Campus categories" renamed **Main Stream** |
+| W119 | Budget Settings: the section menu folds away and back |
+| W120 | Budget cut **by an amount or down to the overall ceiling** (`budgetCutMode`); cut campuses summarised by **Main Stream / sibling and MQI band**, each line with a List view, plus the whole cut in cut order (`apps/budget/src/components/BudgetCut.tsx`) |
+| W121 | **Campus report export faster:** photos fetched ten per server call as Drive previews (new action `files.getMany`, Drive asked in parallel), three calls at a time; falls back to `files.get` per photo |
+| W122 | **Automatic photo rescue** on every sync with signal; the admin Rescue button replaced by its status (see §2) |
+| W123 | **Verifier (HOCO) role** (`VERIFIER`, permission `safetyReview`): rule a campus Critically / Partially Unsafe or Safe with a remark, or withdraw; mark a campus not surveyed as Unsafe. Owner's choices: the ruling counts **everywhere** (dashboard Safe/Unsafe totals, Critically Unsafe count, R&M Budget Unsafe categories), **stays when the campus is surveyed again**, and covers App surveys, **Done without App** campuses and campuses **not surveyed**. Observation kept on record (mild colour, "Ruled out by HOCO"). Dashboard **HOCO safety review** panel (pending count, filters Unsafe type / review status / source); Admins get it with the **HOCO consultation** switch (kept per phone). Action `safety.rule`; tab `HOCO Safety Rulings` |
+| W124 | **Report download progress bars** under the Online tag, one per report ("Fetching photos 34 of 120"); a repeated tap on the same button is ignored, other buttons make their own reports side by side (`lib/export/jobs.ts`, `components/DownloadProgress.tsx`) |
 
 **In progress / waiting on the user**
 - **Training sessions** with surveyors started 2026-11-14. Expect feedback and quick fixes. Trainees should open the app once with signal before going on site (Home: "✓ Ready to work offline").
@@ -196,14 +208,17 @@ docs/             parity-notes.md (decision log per W item), migration/cutover/p
 - **Duplicate photo folders** from before W82 (e.g. 3 copies for `01a1edc1…` on 18 Nov) are left as they are; photos open by file ID. Merge only if the user asks.
 - `APP_PROFILE.md` and `APP_SCHEMA.json` (repo root, untracked) were written for the user's integration planning on 2026-11-18; not committed.
 - `EvalError … 'unsafe-eval'` from one surveyor's phone on `/survey/locations/category` (ErrorLog, 19 and 21 Nov) is not investigated yet.
-- None of W67–W110 has been tried on a real phone by Claude (the user and surveyors use them).
-- **Google Play rejected an Android update (2026-11-28):** no sign-in details for Google's reviewers. Advised the user: create a dedicated Surveyor account in Manage users, set its password once by signing in, put it in Play Console → App content → App access with short instructions (choose purpose **Training**), resubmit, and keep the account active. Claude did not create it (passwords stay with the user).
+- None of W67–W124 has been tried on a real phone by Claude (the user and surveyors use them).
+- **Google Play rejected an Android update (2026-11-28):** no sign-in details for Google's reviewers. Advised the user: create a dedicated Surveyor account in Manage users, set its password once by signing in, put it in Play Console → App content → App access with short instructions (choose purpose **Training**), resubmit, and keep the account active. Claude did not create it (passwords stay with the user). **Since then:** the Google reviewer account exists and stays **Admin** (the user's decision); its temporary password was handled by the user.
 - **Drive photo folders of the W105 surveys:** the DALU GURO KAY folder was renamed and moved under North by the user. The Merali survey has no photos.
-- **Budget (W91–W103):** still nobody but admins has used it live; Excel book does not list the budget-cut trade-off campuses yet.
+- **Budget (W91–W120):** still nobody but admins has used it live; the Excel book does not list the budget-cut trade-off campuses yet. A Rs 200 M cut falls short on the current data: all non-Unsafe Main Stream is worth only about Rs 14.72 M (W118/W120 explain it on the page).
+- **Photos waiting (2026-12-01):** 565 pending across 11 surveys. W122 makes each phone rescue its own as soon as it opens the App with signal; the surveyors with stuck photos were to be asked to open the App once.
+- **Verifier (W123):** nobody has the role yet; an admin gives it on Manage users. The `HOCO Safety Rulings` tab appears with the first ruling. Campus PDF/Excel reports still show the survey's own observation (by design); the ruling shows on the dashboard and counts in the budget. A "Done without App" campus the App's campus list doesn't know can't be ruled on.
+- **Offline/sync playbook** for other apps: `docs/offline-sync-playbook.md` (written 2026-12-03, **not committed**; also in the shared session notes). The BOQ App session applied it (its commit `9837ac5`).
 
 **Exact next steps (in order)**
-1. **The user (account owner) activates the daily reminder email, once per project:** open the Apps Script project (staging, then production), choose the function **installDailyReminder**, Run, and accept the two new permissions (send email as the account; run on a schedule). Until then nothing is emailed; everything else works. The production server was deployed with the new scopes and answers normally (checked 2026-11-29).
-2. Check **Manage users → Photos waiting more than a day** a day after W111/W112: counts should fall (direct uploads, background sending), photos phones no longer have should show as "no longer on the phone", and **Rescue photos** answers should appear. Those not on the phone need QA/QC (file from a draft PDF, or mark `lost` with the user's OK). Then the user's next request. Next work item: **W115**.
+1. **ON HOLD by the user — the daily reminder email.** When the user asks, the account owner activates it once per project: open the Apps Script project (staging, then production), choose the function **installDailyReminder**, Run, and accept the two new permissions (send email as the account; run on a schedule). Until then nothing is emailed; everything else works. The production server was deployed with the new scopes and answers normally (checked 2026-11-29).
+2. Check **Manage users → Photos waiting more than a day** a day after W111/W112: counts should fall (direct uploads, background sending), photos phones no longer have should show as "no longer on the phone", and the automatic rescue answers (W122) should appear. Those not on the phone need QA/QC (file from a draft PDF, or mark `lost` with the user's OK). Then the user's next request. Next work item: **W125**.
 3. Open user-side follow-ups (remind, don't do):
    - The **16 "Survey with App" campuses not in the App list** (W68 workbook `MQI-campus-school-list-2026-11-11.xlsx`, in the folder above the repo): partly covered by W73 (e.g. GGPS Ali Garh); the rest can be added through the "App Campus List Additions" tab once the user gives the details.
    - Trash the 17 trial photos in Drive as the owner account. Claude had no permission; the links are in `Removed trial attachments`.
@@ -287,7 +302,9 @@ docs/             parity-notes.md (decision log per W item), migration/cutover/p
 | Photo upload and sync (W83–W90, W106, W108, W111, W112) | server `apps/gas/src/core/files.ts` (`upload`, `status`, `stalled`/`stalledSurveys`, `mine`, `notOnPhone`, `directStart`, `directDone`, `rescue`, `rescueDone`), `reminders.ts` (`sendPhotoReminders`), `main.ts` (`dailyPhotoReminder`, `installDailyReminder`), `sync.ts`, `system.ts` (`Table.patch/keys/insertMany`), `adapters/gas.ts` (`cachedFolder`, `thumbnail`); phone `apps/web/src/lib/offline/sync.ts` (`uploadDirect`, `savePhotoProgress`, `readPhotoPart`, `settledOnServer`, `reconcilePhotos`, `rescuePhotos`, `requestBackgroundSend`, `registerPeriodicSend`), `offline/sync-triggers.ts`, `offline/photos-waiting.ts`, `src/sw.ts` (background sending), `components/home/{SendPhotosNow,PhotosWaitingBanner}.tsx`, `lib/image/targets.ts` (photo size), `offline/db.ts` (`photoBytes`, `putPhoto`, `loadPhoto`, `deletePhotos`), `lib/api.ts` (`TIMEOUT`, `SLOW_ACTIONS`); admin panel `components/admin/StalledUploads.tsx` (surveyor filter) |
 | Minor Defects Highlighted page (W107–W110) | `apps/web/src/pages/minor-defects/{page,CampusRow,Viewer,photos}`, shared `packages/shared/src/minor-defects.ts`, server `minorDefectsPublic` / `publicPhoto` in `apps/gas/src/core/reads.ts`; tests `packages/shared/src/w107.test.ts`, `apps/web/e2e/w107.spec.ts` |
 | Structural type options (W104) | `packages/shared/src/rubric/content.ts`, `survey.ts`, `apps/web/src/pages/survey/review/page.tsx`; test `packages/shared/src/w104.test.ts` |
-| R&M Budget site (W78) | `apps/budget/`, engine `packages/shared/src/budget/`, server `apps/gas/src/core/budget.ts`; notes `docs/rm-budget.md` |
+| R&M Budget site (W78) | `apps/budget/`, engine `packages/shared/src/budget/` (`applyBudgetCut` in `engine.ts`, W118/W120; `joinCampusSurveys` takes HOCO rulings, W123), server `apps/gas/src/core/budget.ts`; Odoo-style pieces `apps/budget/src/components/odoo.tsx` (W117/W119), `Dashboard.tsx`, `BudgetCut.tsx` (W120), `SettingsEditor.tsx`; notes `docs/rm-budget.md` |
+| HOCO rulings (W123) | shared `packages/shared/src/safety-review.ts` (`effectiveLevel`, `rulingKind`, `parseRulings`), `permissions.ts` (`VERIFIER`, `safetyReview`), `campus-plan.ts` (`planCampusIds`, breakup counts); server `apps/gas/src/core/safety.ts` (`safety.rule`), `reads.ts` (`safetyRulings`, rulings on the dashboard); web `apps/web/src/components/dashboard/HocoReview.tsx`, `SchoolRow.tsx`; tests `safety-review.test.ts`, `server.test.ts` W123, `e2e/w123.spec.ts` |
+| Report downloads (W121, W124) | `apps/web/src/lib/export/submitted.ts` (one job per report), `jobs.ts` (tracker), `components/DownloadProgress.tsx` (bars), `report.ts` (`serverPhotoBatcher`), `report-pdf.ts` (`onPhoto`); server `files.getMany` in `files.ts`; tests `w121.test.ts`, `jobs.test.ts`, `e2e/w124.spec.ts` |
 | Decision log | `docs/parity-notes.md` |
 
 **Local-only files (not in git; copy them when moving PCs)**
@@ -317,7 +334,7 @@ npm run dev:api
 npm run dev
 ```
 
-The API runs at http://localhost:8787 on an in-memory fake, and the web app at http://localhost:5173. Dev logins (local fake only): `admin@tcf.test`, `surveyor@tcf.test`, `reviewer@tcf.test`, `costs@tcf.test` (Cost Manager), password `mqi-dev-pass-1`.
+The API runs at http://localhost:8787 on an in-memory fake, and the web app at http://localhost:5173. Dev logins (local fake only): `admin@tcf.test`, `surveyor@tcf.test`, `reviewer@tcf.test`, `costs@tcf.test` (Cost Manager), `verifier@tcf.test` (Verifier, W123), password `mqi-dev-pass-1`.
 
 **Test**
 
@@ -386,7 +403,7 @@ npm run deploy:prod -w @mqi/budget
 Budget dev: `npm run dev:api` plus `npm run dev -w @mqi/budget` (port 5174); dev login `costs@tcf.test` (Cost Manager). Budget e2e: `npm run e2e -w @mqi/budget`.
 
 **Conventions**
-- Each change is a numbered work item (next: **W115**). Add a row to `docs/parity-notes.md`, add tests (`packages/shared/src/wNN.test.ts`, `server.test.ts` cases, `apps/web/e2e/wNN.spec.ts` as fits), and write the commit message as one plain sentence ending with `(WNN)`.
+- Each change is a numbered work item (next: **W125**). Add a row to `docs/parity-notes.md`, add tests (`packages/shared/src/wNN.test.ts`, `server.test.ts` cases, `apps/web/e2e/wNN.spec.ts` as fits), and write the commit message as one plain sentence ending with `(WNN)`.
 - Commit messages end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - Work on `main` (the user's setup; there are no PRs).
 
