@@ -2,6 +2,7 @@ import { Suspense, lazy } from 'react';
 import { BrowserRouter, Outlet, Route, Routes } from 'react-router';
 import { PwaBootstrap } from '@/components/PwaBootstrap';
 import { NetworkTag } from '@/components/NetworkTag';
+import { DownloadProgress } from '@/components/DownloadProgress';
 import { AuthGate, AuthProvider } from '@/lib/auth/client';
 import { SurveyProvider } from '@/lib/survey-context';
 import SurveyLayout from '@/pages/survey/layout';
@@ -42,6 +43,7 @@ export function App() {
       <BrowserRouter>
         <PwaBootstrap />
         <NetworkTag />
+        <DownloadProgress />
         <AuthProvider>
           <SurveyProvider>
             <AuthGate>

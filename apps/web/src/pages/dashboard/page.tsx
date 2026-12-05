@@ -16,7 +16,8 @@ import type { RatingBand } from "@/lib/types";
 import type { DashboardData } from "@/lib/sheets/dashboard";
 import { api, isAuthError } from "@/lib/api";
 import { getMeta, setMeta } from "@/lib/offline/db";
-import { downloadAllResponses } from "@/lib/export/submitted";
+import { ALL_RESPONSES_JOB, downloadAllResponses } from "@/lib/export/submitted";
+import { useJobRunning } from "@/lib/export/jobs";
 import { useAuth } from "@/lib/auth/client";
 import { HocoMarkedNotSurveyed, HocoReviewPanel, HocoSwitch, useHocoMode } from "@/components/dashboard/HocoReview";
 
@@ -42,7 +43,8 @@ export default function DashboardPage() {
   const [region, setRegion] = useState("");
   // W71: search the campus list by name, campus ID, area, region or surveyor.
   const [query, setQuery] = useState("");
-  const [exportingAll, setExportingAll] = useState(false);
+  // W124: one job; a repeated tap while it is being made is ignored.
+  const exportingAll = useJobRunning(ALL_RESPONSES_JOB);
   const [stale, setStale] = useState(false);
   // W123: HOCO review tools for a Verifier, and for an Admin with HOCO consultation switched on.
   const { user } = useAuth();
@@ -99,12 +101,11 @@ export default function DashboardPage() {
         right={
           <button
             type="button"
-            disabled={exportingAll}
+            aria-disabled={exportingAll}
             onClick={() => {
-              setExportingAll(true);
-              downloadAllResponses()
-                .catch(() => window.alert("Couldn't export right now. Check your connection and try again."))
-                .finally(() => setExportingAll(false));
+              if (exportingAll) return;
+              // The progress bar under the Online tag says when it fails.
+              downloadAllResponses().catch(() => undefined);
             }}
             className="text-xs font-semibold text-brand-deep underline"
           >

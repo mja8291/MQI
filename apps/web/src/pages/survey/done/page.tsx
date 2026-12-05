@@ -8,7 +8,8 @@ import { ScreenShell } from "@/components/ui/ScreenShell";
 import { useSurvey } from "@/lib/survey-context";
 import { db } from "@/lib/offline/db";
 import { flushPendingSubmissions } from "@/lib/offline/sync";
-import { downloadSurveyExcel, downloadSurveyMinorPdf, downloadSurveyPdf } from "@/lib/export/submitted";
+import { downloadSurveyExcel, downloadSurveyMinorPdf, downloadSurveyPdf, reportJobKey } from "@/lib/export/submitted";
+import { isRunning, useJobRunning } from "@/lib/export/jobs";
 
 /**
  * v2: the survey is already safe on the phone when this opens (FR-HOME-5/6). The screen follows
@@ -24,7 +25,12 @@ export default function DonePage() {
   const record = useLiveQuery(() => (surveyId ? db.surveys.get(surveyId) : undefined), [surveyId]);
   // W54: once the server has everything, the phone keeps only a "sent" marker.
   const sent = useLiveQuery(() => (surveyId ? db.sent.get(surveyId) : undefined), [surveyId]);
-  const [busy, setBusy] = useState<"excel" | "pdf" | "minor" | null>(null);
+  // W124: each button is its own report (own progress bar); a repeated tap while it is made is ignored.
+  const KIND = { excel: "xls", pdf: "pdf", minor: "min" } as const;
+  const busyExcel = useJobRunning(reportJobKey("xls", surveyId ?? ""));
+  const busyPdf = useJobRunning(reportJobKey("pdf", surveyId ?? ""));
+  const busyMinor = useJobRunning(reportJobKey("min", surveyId ?? ""));
+  const busy = { excel: busyExcel, pdf: busyPdf, minor: busyMinor };
   const [downloadError, setDownloadError] = useState<string | null>(null);
 
   // Clear survey state once we have landed here, not before leaving Review (that raced the navigation in v1).
@@ -53,15 +59,13 @@ export default function DonePage() {
   }, [failedToSend, sending, router]);
 
   async function download(kind: "excel" | "pdf" | "minor") {
-    if (!surveyId || busy) return;
-    setBusy(kind);
+    if (!surveyId || isRunning(reportJobKey(KIND[kind], surveyId))) return;
     setDownloadError(null);
+    const name = record?.survey.school.name ?? "this survey";
     try {
-      await (kind === "excel" ? downloadSurveyExcel(surveyId) : kind === "pdf" ? downloadSurveyPdf(surveyId) : downloadSurveyMinorPdf(surveyId));
+      await (kind === "excel" ? downloadSurveyExcel(surveyId, name) : kind === "pdf" ? downloadSurveyPdf(surveyId, name) : downloadSurveyMinorPdf(surveyId, name));
     } catch {
       setDownloadError("Couldn't download right now. Try again from the Queue tab later.");
-    } finally {
-      setBusy(null);
     }
   }
 
@@ -91,27 +95,27 @@ export default function DonePage() {
           <button
             type="button"
             onClick={() => void download("excel")}
-            disabled={busy !== null}
+            aria-disabled={busy.excel}
             className="w-full min-h-11 rounded-xl px-5 py-3 text-sm font-semibold text-center bg-brand text-white flex items-center justify-center gap-2 mb-2.5"
           >
-            <Download size={16} /> {busy === "excel" ? "Preparing…" : "Download Excel copy"}
+            <Download size={16} /> {busy.excel ? "Preparing…" : "Download Excel copy"}
           </button>
           <button
             type="button"
             onClick={() => void download("pdf")}
-            disabled={busy !== null}
+            aria-disabled={busy.pdf}
             className="w-full min-h-11 rounded-xl px-5 py-3 text-sm font-semibold text-center bg-brand text-white flex items-center justify-center gap-2 mb-2.5"
           >
-            <FileText size={16} /> {busy === "pdf" ? "Preparing…" : "Download PDF copy"}
+            <FileText size={16} /> {busy.pdf ? "Preparing…" : "Download PDF copy"}
           </button>
           {/* W70: the short report of minor items for the campus principal. */}
           <button
             type="button"
             onClick={() => void download("minor")}
-            disabled={busy !== null}
+            aria-disabled={busy.minor}
             className="w-full min-h-11 rounded-xl px-5 py-3 text-sm font-semibold text-center bg-white border border-brand text-brand-deep flex items-center justify-center gap-2 mb-2.5"
           >
-            <FileText size={16} /> {busy === "minor" ? "Preparing…" : "Minor items report (for the Principal)"}
+            <FileText size={16} /> {busy.minor ? "Preparing…" : "Minor items report (for the Principal)"}
           </button>
           {downloadError ? <p className="text-[11.5px] text-band-poor text-center mb-2.5">{downloadError}</p> : null}
         </>

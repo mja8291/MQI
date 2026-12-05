@@ -37,6 +37,21 @@ export interface RenderOptions {
   /** W121: photos asked for at once (default 4; the batched server loader takes many). */
   photoFetches?: number;
   generatedAt?: Date;
+  /** W124: photos fetched so far, of how many (for the download's progress bar). */
+  onPhoto?: (done: number, total: number) => void;
+}
+
+/** W124: a photo loader that reports each photo fetched. */
+function counted<T>(items: readonly T[], opts: RenderOptions, load: (item: T) => Promise<ReportPhotoBytes | null>): (item: T) => Promise<ReportPhotoBytes | null> {
+  let done = 0;
+  opts.onPhoto?.(0, items.length);
+  return async (item) => {
+    try {
+      return await load(item);
+    } finally {
+      opts.onPhoto?.(++done, items.length);
+    }
+  };
 }
 
 const W = 841.89;
@@ -959,7 +974,7 @@ async function photoPages(ctx: Ctx, opts: RenderOptions) {
   // W67: photos are fetched PHOTO_FETCHES at a time (one by one made a large survey's report slow),
   // then embedded in report order.
   const load = opts.loadPhoto;
-  const bytes = await mapPool(m.photos, opts.photoFetches ?? PHOTO_FETCHES, (ph) => load(ph.id).catch(() => null));
+  const bytes = await mapPool(m.photos, opts.photoFetches ?? PHOTO_FETCHES, counted(m.photos, opts, (ph) => load(ph.id).catch(() => null)));
   const loaded: { img: PDFImage; caption: ReportPhoto["captionParts"]; severity: number; section: PhotoSection }[] = [];
   for (const [i, ph] of m.photos.entries()) {
     try {
@@ -1488,7 +1503,7 @@ export async function renderMinorReportPdf(model: ReportModel, opts: RenderOptio
   const wanted = model.photos.filter((ph) => ph.section === "Minor" && ph.severity <= 2);
   if (wanted.length && opts.loadPhoto) {
     const load = opts.loadPhoto;
-    const bytes = await mapPool(wanted, opts.photoFetches ?? PHOTO_FETCHES, (ph) => load(ph.id).catch(() => null));
+    const bytes = await mapPool(wanted, opts.photoFetches ?? PHOTO_FETCHES, counted(wanted, opts, (ph) => load(ph.id).catch(() => null)));
     const loaded: { img: PDFImage; caption: ReportPhoto["captionParts"]; severity: number }[] = [];
     for (const [i, ph] of wanted.entries()) {
       try {

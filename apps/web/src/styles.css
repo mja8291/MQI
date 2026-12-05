@@ -96,3 +96,9 @@ select,
 textarea {
   font-size: 16px;
 }
+
+/* W124: a progress bar whose amount of work isn't known yet moves across on its own. */
+@keyframes mqi-indeterminate {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}

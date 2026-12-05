@@ -5,7 +5,8 @@ import { observedFromItems, pendingReview, ratingBand, rulingKind, unsafeLevel }
 import type { SafetyRuling } from "@mqi/shared";
 import { PendingChip, RulingForm, RulingNote, StatusBadge } from "./HocoReview";
 import type { CapturedSchool } from "@/lib/data/mock-dashboard";
-import { downloadSurveyExcel, downloadSurveyMinorPdf, downloadSurveyPdf } from "@/lib/export/submitted";
+import { downloadSurveyExcel, downloadSurveyMinorPdf, downloadSurveyPdf, reportJobKey } from "@/lib/export/submitted";
+import { isRunning, useJobRunning } from "@/lib/export/jobs";
 
 const BAND_TINT: Record<string, string> = {
   Excellent: "var(--brand-tint)",
@@ -19,45 +20,46 @@ const BAND_TINT: Record<string, string> = {
  * showing "…" while that file is being made.
  */
 function Downloads({ surveyId, name }: { surveyId: string; name: string }) {
-  const [busy, setBusy] = useState<"xls" | "pdf" | "min" | null>(null);
+  // W124: each button is its own report: tapping it again while that report is being made does nothing,
+  // and the other buttons still work (each report gets its own progress bar under the Online tag).
+  const xls = useJobRunning(reportJobKey("xls", surveyId));
+  const pdf = useJobRunning(reportJobKey("pdf", surveyId));
+  const min = useJobRunning(reportJobKey("min", surveyId));
   const run = (kind: "xls" | "pdf" | "min") => {
-    if (busy) return;
-    setBusy(kind);
-    void (kind === "xls" ? downloadSurveyExcel(surveyId) : kind === "pdf" ? downloadSurveyPdf(surveyId) : downloadSurveyMinorPdf(surveyId))
-      .catch(() => window.alert("Couldn't download right now."))
-      .finally(() => setBusy(null));
+    if (isRunning(reportJobKey(kind, surveyId))) return;
+    void (kind === "xls" ? downloadSurveyExcel(surveyId, name) : kind === "pdf" ? downloadSurveyPdf(surveyId, name) : downloadSurveyMinorPdf(surveyId, name)).catch(() => undefined);
   };
-  const box = "h-[26px] w-11 rounded-md border text-[10.5px] font-bold tracking-wide flex items-center justify-center disabled:opacity-60";
+  const box = "h-[26px] w-11 rounded-md border text-[10.5px] font-bold tracking-wide flex items-center justify-center aria-disabled:opacity-60";
   return (
     <span className="flex flex-col gap-1 shrink-0">
       <button
         type="button"
         onClick={() => run("xls")}
-        disabled={busy !== null}
+        aria-disabled={xls}
         aria-label={`Export ${name} as Excel`}
         className={`${box} border-[#16A34A] text-[#15803D] bg-[#F0FDF4]`}
       >
-        {busy === "xls" ? "…" : "XLS"}
+        {xls ? "…" : "XLS"}
       </button>
       <button
         type="button"
         onClick={() => run("pdf")}
-        disabled={busy !== null}
+        aria-disabled={pdf}
         aria-label={`Export ${name} as PDF`}
         className={`${box} border-[#DC2626] text-[#B91C1C] bg-[#FEF2F2]`}
       >
-        {busy === "pdf" ? "…" : "PDF"}
+        {pdf ? "…" : "PDF"}
       </button>
       {/* W70: the principal's report of minor items rated Poor or Very Poor. */}
       <button
         type="button"
         onClick={() => run("min")}
-        disabled={busy !== null}
+        aria-disabled={min}
         aria-label={`Minor items report for ${name} (for the Principal)`}
         title="Minor items report for the Principal"
         className={`${box} border-[#D97706] text-[#92400E] bg-[#FFFBEB]`}
       >
-        {busy === "min" ? "…" : "MIN"}
+        {min ? "…" : "MIN"}
       </button>
     </span>
   );

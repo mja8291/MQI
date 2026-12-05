@@ -143,13 +143,13 @@ export async function phonePhoto(id: string): Promise<ReportPhotoBytes | null> {
   return shrinkPhoto(p.blob.type ? p.blob : new Blob([p.blob], { type: p.mimeType }));
 }
 
-export async function buildReportPdf(source: ReportSource, loadPhoto: (id: string) => Promise<ReportPhotoBytes | null>, photoFetches?: number): Promise<Uint8Array> {
+export async function buildReportPdf(source: ReportSource, loadPhoto: (id: string) => Promise<ReportPhotoBytes | null>, photoFetches?: number, onPhoto?: (done: number, total: number) => void): Promise<Uint8Array> {
   const { renderReportPdf } = await import("./report-pdf");
-  return renderReportPdf(buildReportModel(source), { loadPhoto, generatedAt: new Date(), ...(photoFetches ? { photoFetches } : {}) });
+  return renderReportPdf(buildReportModel(source), { loadPhoto, generatedAt: new Date(), ...(photoFetches ? { photoFetches } : {}), ...(onPhoto ? { onPhoto } : {}) });
 }
 
 /** W70: the principal's minor-items report (only Poor/Very Poor minor items and their photos). */
-export async function buildMinorReportPdf(source: ReportSource, loadPhoto: (id: string) => Promise<ReportPhotoBytes | null>, photoFetches?: number): Promise<Uint8Array> {
+export async function buildMinorReportPdf(source: ReportSource, loadPhoto: (id: string) => Promise<ReportPhotoBytes | null>, photoFetches?: number, onPhoto?: (done: number, total: number) => void): Promise<Uint8Array> {
   const { renderMinorReportPdf } = await import("./report-pdf");
-  return renderMinorReportPdf(buildReportModel(source), { loadPhoto, generatedAt: new Date(), ...(photoFetches ? { photoFetches } : {}) });
+  return renderMinorReportPdf(buildReportModel(source), { loadPhoto, generatedAt: new Date(), ...(photoFetches ? { photoFetches } : {}), ...(onPhoto ? { onPhoto } : {}) });
 }
