@@ -94,6 +94,11 @@ export function useJobRunning(key: string): boolean {
   return useSyncExternalStore(subscribe, () => running.has(key), () => false);
 }
 
+/** The reports being made now (outside React). */
+export function currentJobs(): readonly Job[] {
+  return jobs;
+}
+
 /** Test hook. */
 export function resetJobs(): void {
   jobs = [];

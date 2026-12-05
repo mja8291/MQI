@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { isRunning, resetJobs, runJob, useJobs } from "./jobs";
-import { renderHook } from "@testing-library/react";
+import { currentJobs, isRunning, resetJobs, runJob } from "./jobs";
 
 /** W124: one job per report; a repeated tap is ignored; separate reports each get a bar. */
 describe("W124 report jobs", () => {
@@ -31,15 +30,12 @@ describe("W124 report jobs", () => {
     });
     const two = runJob("xls:1", "Excel · A", () => Promise.reject(new Error("offline")));
     await expect(two).rejects.toThrow("offline");
-    const jobs = useJobsNow();
+    const jobs = currentJobs();
     expect(jobs.map((j) => [j.key, j.state])).toEqual([["pdf:1", "running"], ["xls:1", "failed"]]);
     expect(jobs[0]).toMatchObject({ stage: "Fetching photos 3 of 10", progress: 0.4 });
     done1();
     await one;
-    expect(useJobsNow()[0]).toMatchObject({ state: "done", progress: 1 });
+    expect(currentJobs()[0]).toMatchObject({ state: "done", progress: 1 });
   });
 });
 
-function useJobsNow() {
-  return renderHook(() => useJobs()).result.current;
-}
