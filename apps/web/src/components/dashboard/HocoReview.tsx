@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import type { ReactNode } from "react";
 import {
   OBSERVED_LABEL,
   RULING_LABEL,
@@ -9,7 +10,7 @@ import {
   rulingKind,
   rulingNote,
 } from "@mqi/shared";
-import type { ObservedSafety, Role, SafetyLevel, SafetyRuleResult, SafetyRuling, School, SchoolsResult } from "@mqi/shared";
+import type { ConsultantAssignment, ObservedSafety, Role, SafetyAssignResult, SafetyLevel, SafetyRuleResult, SafetyRuling, School, SchoolsResult, StructuralConsultant } from "@mqi/shared";
 import type { DashboardData } from "@/lib/sheets/dashboard";
 import { api } from "@/lib/api";
 import { cacheSchools, getCachedSchools } from "@/lib/offline/db";
@@ -55,6 +56,149 @@ export function HocoSwitch({ on, setOn }: { on: boolean; setOn: (v: boolean) => 
       </span>
       HOCO consultation {on ? "on" : "off"}
     </button>
+  );
+}
+
+/**
+ * W125: the Structural Consultants and who is assigned where, shared by every ruling form on the
+ * dashboard. An assignment shows at once (kept here) while the dashboard reloads behind it.
+ */
+interface ConsultantsState {
+  consultants: StructuralConsultant[];
+  assignments: Record<string, ConsultantAssignment>;
+  assigned: (campusId: string, r: SafetyAssignResult) => void;
+}
+const ConsultantsContext = createContext<ConsultantsState>({ consultants: [], assignments: {}, assigned: () => undefined });
+export const useConsultants = () => useContext(ConsultantsContext);
+
+export function ConsultantsProvider({ data, onChanged, children }: { data: DashboardData; onChanged: () => void; children: ReactNode }) {
+  const [consultants, setConsultants] = useState<StructuralConsultant[]>(data.consultants ?? []);
+  const [assignments, setAssignments] = useState<Record<string, ConsultantAssignment>>(data.assignments ?? {});
+  useEffect(() => {
+    setConsultants(data.consultants ?? []);
+    setAssignments(data.assignments ?? {});
+  }, [data]);
+  const value = useMemo<ConsultantsState>(
+    () => ({
+      consultants,
+      assignments,
+      assigned: (campusId, r) => {
+        setConsultants(r.consultants);
+        setAssignments((a) => {
+          const next = { ...a };
+          if (r.assignment) next[campusId] = r.assignment;
+          else delete next[campusId];
+          return next;
+        });
+        onChanged();
+      },
+    }),
+    [consultants, assignments, onChanged],
+  );
+  return <ConsultantsContext.Provider value={value}>{children}</ConsultantsContext.Provider>;
+}
+
+const NEW_CONSULTANT = "__new__";
+
+/** W125, step 1 of the review: assign a Structural Consultant from the list, or add a new one straight away. */
+export function ConsultantStep({ campusId }: { campusId: string }) {
+  const { consultants, assignments, assigned } = useConsultants();
+  const current = assignments[campusId];
+  const [choice, setChoice] = useState<string>(current?.consultant ?? (consultants.length ? "" : NEW_CONSULTANT));
+  const [name, setName] = useState("");
+  const [contact, setContact] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const adding = choice === NEW_CONSULTANT;
+  const send = (consultant: string, withContact = "") => {
+    setBusy(true);
+    setError("");
+    api<SafetyAssignResult>("safety.assign", { campusId, consultant, contact: withContact })
+      .then((r) => {
+        assigned(campusId, r);
+        setChoice(r.assignment?.consultant ?? (r.consultants.length ? "" : NEW_CONSULTANT));
+        setName("");
+        setContact("");
+      })
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : "Couldn't save right now. Check the connection."))
+      .finally(() => setBusy(false));
+  };
+  const assign = () => {
+    if (adding) {
+      if (name.trim().length < 3) return setError("Write the consultant's full name.");
+      return send(name.trim(), contact.trim());
+    }
+    if (!choice) return setError("Pick a consultant, or add a new one.");
+    send(choice);
+  };
+  const changed = adding || choice !== (current?.consultant ?? "");
+  return (
+    <div data-testid="consultant-step" className="mb-3 rounded-lg border border-border bg-white p-2.5">
+      <div className="mb-1 text-[11.5px] font-semibold text-brand-deep">Step 1 · Structural Consultant</div>
+      {current ? (
+        <div data-testid="consultant-assigned" className="mb-1.5 text-[11.5px] text-ink-soft">
+          Assigned: <b className="text-ink">{current.consultant}</b>
+          <span className="text-ink-faint"> ({[current.by, when(current.at)].filter(Boolean).join(", ")})</span>
+        </div>
+      ) : (
+        <div className="mb-1.5 text-[11.5px] text-[#93370D]">No consultant assigned yet.</div>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <select
+          aria-label="Structural Consultant"
+          value={choice}
+          onChange={(e) => (setChoice(e.target.value), setError(""))}
+          className="min-w-[12rem] flex-1 rounded-lg border border-border bg-white px-2 py-1.5 text-[12.5px] text-ink"
+        >
+          <option value="">Choose a consultant…</option>
+          {consultants.map((c) => (
+            <option key={c.name} value={c.name}>
+              {c.name}
+              {c.contact ? ` · ${c.contact}` : ""}
+            </option>
+          ))}
+          <option value={NEW_CONSULTANT}>+ Add a new consultant</option>
+        </select>
+        {!adding ? (
+          <button type="button" disabled={busy || !changed} onClick={assign} className="rounded-lg bg-brand px-3 py-1.5 text-[12.5px] font-semibold text-white disabled:opacity-50">
+            {busy ? "Saving…" : current ? "Change consultant" : "Assign"}
+          </button>
+        ) : null}
+        {current && !adding ? (
+          <button type="button" disabled={busy} onClick={() => send("")} className="text-[12px] text-ink-soft underline">
+            Remove
+          </button>
+        ) : null}
+      </div>
+      {adding ? (
+        <div className="mt-2 flex flex-wrap gap-2">
+          <input
+            aria-label="New consultant name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            maxLength={120}
+            placeholder="Consultant or firm name"
+            className="min-w-[10rem] flex-1 rounded-lg border border-border bg-white px-2.5 py-1.5 text-[12.5px]"
+          />
+          <input
+            aria-label="New consultant contact"
+            value={contact}
+            onChange={(e) => setContact(e.target.value)}
+            maxLength={120}
+            placeholder="Phone or email (optional)"
+            className="min-w-[10rem] flex-1 rounded-lg border border-border bg-white px-2.5 py-1.5 text-[12.5px]"
+          />
+          <button type="button" disabled={busy} onClick={assign} className="rounded-lg bg-brand px-3 py-1.5 text-[12.5px] font-semibold text-white disabled:opacity-50">
+            {busy ? "Saving…" : "Add and assign"}
+          </button>
+        </div>
+      ) : null}
+      {error ? (
+        <p role="alert" className="mt-1.5 text-[12px] font-semibold text-band-poor">
+          {error}
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -105,6 +249,7 @@ export function RulingNote({ ruling }: { ruling: SafetyRuling }) {
     <div data-testid="ruling-note" className={`text-[11px] leading-snug ${kind === "downgraded" ? "text-ink-soft" : "text-[#912018] font-semibold"}`}>
       <span className="font-semibold">{rulingNote(ruling)}</span>
       {ruling.remark ? `: ${ruling.remark}` : ""}
+      {ruling.consultant ? <span className="font-normal text-ink-soft"> · Structural Consultant: {ruling.consultant}</span> : null}
       <span className="text-ink-faint font-normal">
         {" "}
         ({[ruling.by, when(ruling.at)].filter(Boolean).join(", ")})
@@ -166,6 +311,8 @@ export function RulingForm({
           </>
         ) : null}
       </div>
+      <ConsultantStep campusId={campusId} />
+      <div className="mb-1 text-[11.5px] font-semibold text-brand-deep">Step 2 · HOCO ruling</div>
       <fieldset className="mb-2 flex flex-wrap gap-2">
         <legend className="sr-only">Ruling</legend>
         {(["critical", "partial", "safe"] as const).map((s) => (
@@ -289,9 +436,11 @@ export function HocoReviewPanel({ data, region, onChanged }: { data: DashboardDa
   const [type, setType] = useState<TypeFilter>("all");
   const [review, setReview] = useState<ReviewFilter>("pending");
   const [source, setSource] = useState<"all" | Source>("all");
+  const [consultant, setConsultant] = useState<string>("all");
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const [shown, setShown] = useState(PAGE);
+  const { consultants, assignments } = useConsultants();
   const all = useMemo(() => reviewCandidates(data), [data]);
   const inRegion = all.filter((c) => !region || c.region === region);
   const pendingCount = inRegion.filter((c) => pendingReview(c.observed, c.ruling)).length;
@@ -302,6 +451,7 @@ export function HocoReviewPanel({ data, region, onChanged }: { data: DashboardDa
     .filter((c) => type === "all" || levelKey(effectiveLevel(c.observed, c.ruling)) === type)
     .filter((c) => review === "all" || (review === "ruled" ? Boolean(c.ruling) : reviewOf(c) === review))
     .filter((c) => source === "all" || c.source === source)
+    .filter((c) => consultant === "all" || (consultant === "" ? !assignments[c.campusId] : assignments[c.campusId]?.consultant === consultant))
     .filter((c) => !words.length || words.every((w) => `${c.name} ${c.campusId} ${c.region}`.toLowerCase().includes(w)))
     .sort((a, b) => Number(pendingReview(b.observed, b.ruling)) - Number(pendingReview(a.observed, a.ruling)) || a.name.localeCompare(b.name));
   const done = () => {
@@ -342,6 +492,15 @@ export function HocoReviewPanel({ data, region, onChanged }: { data: DashboardDa
           <option value="plan">Done without App</option>
           <option value="none">Not surveyed</option>
         </select>
+        <select aria-label="Consultant filter" value={consultant} onChange={(e) => (setConsultant(e.target.value), setShown(PAGE))} className={select}>
+          <option value="all">Every consultant</option>
+          <option value="">No consultant assigned</option>
+          {consultants.map((c) => (
+            <option key={c.name} value={c.name}>
+              {c.name}
+            </option>
+          ))}
+        </select>
         <input
           type="search"
           value={query}
@@ -361,6 +520,11 @@ export function HocoReviewPanel({ data, region, onChanged }: { data: DashboardDa
               <div className="text-[11px] text-ink-faint">
                 {c.region} · {c.campusId} · {SOURCE_LABEL[c.source]} · observed {OBSERVED_LABEL[c.observed]}
               </div>
+              {assignments[c.campusId] ? (
+                <div data-testid="row-consultant" className="text-[11px] text-ink-soft">
+                  Structural Consultant: <b>{assignments[c.campusId]?.consultant}</b>
+                </div>
+              ) : null}
               {c.detail ? <div className={`text-[11px] ${c.ruling && rulingKind(c.ruling) === "downgraded" ? "text-ink-faint" : "text-band-poor font-semibold"}`}>{c.detail}</div> : null}
               {c.ruling ? <RulingNote ruling={c.ruling} /> : pendingReview(c.observed) ? <PendingChip /> : null}
             </div>

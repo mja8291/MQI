@@ -65,6 +65,7 @@ const ROUTES: Record<ActionName, Route> = {
   'budget.scenario.save': { handler: (c, p) => withLock(c, () => budget.saveScenario(c, p)), permission: 'budget' },
   'budget.scenario.delete': { handler: (c, p) => withLock(c, () => budget.deleteScenario(c, p)), permission: 'budget' },
   'safety.rule': { handler: safety.rule, permission: 'safetyReview' },
+  'safety.assign': { handler: safety.assign, permission: 'safetyReview' },
   'budget.zones.save': { handler: (c, p) => withLock(c, () => budget.saveZones(c, p)), permission: 'budget' },
   // W107: the Minor defects page, open without sign-in (PUBLIC_ACTIONS).
   'public.minorDefects': { handler: (c) => reads.minorDefectsPublic(c) },

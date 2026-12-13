@@ -1001,3 +1001,38 @@ describe('W123 HOCO rulings on Unsafe status', () => {
     expect(code(rule(admin, '947', 'partial'))).toBe('ok');
   });
 });
+
+describe('W125 HOCO assigns a Structural Consultant', () => {
+  const assign = (session: string, campusId: string, consultant: string, contact = '') => call('safety.assign', { campusId, consultant, contact }, session);
+
+  test('a new consultant is added to the list on the spot, reused by name, recorded on the ruling, and can be removed', () => {
+    const v = login('verifier@tcf.test');
+    const r1 = ok(assign(v, '947', '  Engr.  Asif Structures ', '0300-0000000')) as { assignment: { consultant: string }; consultants: { name: string }[] };
+    expect(r1.assignment.consultant).toBe('Engr. Asif Structures');
+    expect(r1.consultants.map((c) => c.name)).toEqual(['Engr. Asif Structures']);
+    // The same name in other case is the same consultant: not added twice.
+    const r2 = ok(assign(v, '948', 'engr. asif structures')) as { assignment: { consultant: string }; consultants: unknown[] };
+    expect(r2.assignment.consultant).toBe('Engr. Asif Structures');
+    expect(r2.consultants).toHaveLength(1);
+    expect(env.responses.lastRow('Structural Consultants')).toBe(2);
+    let d = ok(call<DashboardData>('dashboard.get', {}, v));
+    expect(d.consultants).toEqual([{ name: 'Engr. Asif Structures', contact: '0300-0000000' }]);
+    expect(d.assignments?.['947']).toMatchObject({ consultant: 'Engr. Asif Structures', by: 'Dev Verifier' });
+    ok(call('safety.rule', { campusId: '947', status: 'partial', remark: 'Consultant confirmed on site' }, v));
+    d = ok(call<DashboardData>('dashboard.get', {}, v));
+    expect(d.rulings?.['947']?.consultant).toBe('Engr. Asif Structures');
+    ok(assign(v, '947', ''));
+    d = ok(call<DashboardData>('dashboard.get', {}, v));
+    expect(d.assignments?.['947']).toBeUndefined();
+    expect(d.assignments?.['948']).toBeDefined();
+  });
+
+  test('only Verifiers and Admins may assign; the name must be real; the campus must be in the list', () => {
+    expect(code(assign(login('surveyor@tcf.test'), '947', 'Someone Consulting'))).toBe('FORBIDDEN');
+    expect(code(assign(login('reviewer@tcf.test'), '947', 'Someone Consulting'))).toBe('FORBIDDEN');
+    const admin = login('admin@tcf.test');
+    expect(code(assign(admin, '947', 'ab'))).toBe('VALIDATION');
+    expect(code(assign(admin, 'no-such-campus', 'Someone Consulting'))).toBe('VALIDATION');
+    expect(code(assign(admin, '947', 'Someone Consulting'))).toBe('ok');
+  });
+});

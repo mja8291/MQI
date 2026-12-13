@@ -1,5 +1,5 @@
-import { SAFETY_RULINGS_TAB, parseRulings, planCampusIds, base64Encode, publicPhotoPayload, minorDefects, ATTACHMENTS_TAB, campusDetail, campusTracker, MAINTENANCE_COLUMNS, campusDetailsPayload, reportCampus, summarizeMaintenance, CAMPUS_ADDITIONS_TAB, applyCampusAdditions, PLAN_TAB, RM_PLAN_TAB, campusBreakup, markRmPlanned, parsePlan, rmPlanIds, RESPONSES_TAB, SHARED_LOCATION_TYPES, cellCondition, isUnsafe, migrateLocationType, rubricGroupsForLocation, siblingExternalPayload, buildDashboard, DASHBOARD_COLUMNS, exportRowsPayload, foundSurveyFromRows, parseSchools, surveyGetPayload } from '@mqi/shared';
-import type { SafetyRuling, FileGetResult, MinorDefectsResult, ExportSummaryResult, PlanCampus, LastMaintenance, ReportCampus, Condition, DashboardData,ExportRowsResult, FoundSurvey, LocationType, SchoolsResult, SharedLocation, SiblingExternalResult } from '@mqi/shared';
+import { ASSIGNMENTS_TAB, CONSULTANTS_TAB, parseAssignments, parseConsultants, SAFETY_RULINGS_TAB, parseRulings, planCampusIds, base64Encode, publicPhotoPayload, minorDefects, ATTACHMENTS_TAB, campusDetail, campusTracker, MAINTENANCE_COLUMNS, campusDetailsPayload, reportCampus, summarizeMaintenance, CAMPUS_ADDITIONS_TAB, applyCampusAdditions, PLAN_TAB, RM_PLAN_TAB, campusBreakup, markRmPlanned, parsePlan, rmPlanIds, RESPONSES_TAB, SHARED_LOCATION_TYPES, cellCondition, isUnsafe, migrateLocationType, rubricGroupsForLocation, siblingExternalPayload, buildDashboard, DASHBOARD_COLUMNS, exportRowsPayload, foundSurveyFromRows, parseSchools, surveyGetPayload } from '@mqi/shared';
+import type { ConsultantAssignment, StructuralConsultant, SafetyRuling, FileGetResult, MinorDefectsResult, ExportSummaryResult, PlanCampus, LastMaintenance, ReportCampus, Condition, DashboardData,ExportRowsResult, FoundSurvey, LocationType, SchoolsResult, SharedLocation, SiblingExternalResult } from '@mqi/shared';
 import type { Ctx } from './context';
 import { fail } from './errors';
 import { Table } from './system';
@@ -182,12 +182,27 @@ export function publicPhoto(ctx: Ctx, raw: unknown): FileGetResult {
   return out;
 }
 
+/** Every row of a small log tab, by header ([] while the tab is missing). */
+function logRows(ctx: Ctx, tab: string): Record<string, string>[] {
+  const header = ctx.env.responses.header(tab);
+  const last = ctx.env.responses.lastRow(tab);
+  if (!header || last < 2) return [];
+  return ctx.env.responses.readRows(tab, 2, last - 1).map((cells) => toRow(header, cells));
+}
+
 /** W123: the HOCO rulings in force, by Campus ID ({} while the tab is missing). */
 export function safetyRulings(ctx: Ctx): Record<string, SafetyRuling> {
-  const header = ctx.env.responses.header(SAFETY_RULINGS_TAB);
-  const last = ctx.env.responses.lastRow(SAFETY_RULINGS_TAB);
-  if (!header || last < 2) return {};
-  return parseRulings(ctx.env.responses.readRows(SAFETY_RULINGS_TAB, 2, last - 1).map((cells) => toRow(header, cells)));
+  return parseRulings(logRows(ctx, SAFETY_RULINGS_TAB));
+}
+
+/** W125: the Structural Consultants HOCO picks from, A–Z. */
+export function structuralConsultants(ctx: Ctx): StructuralConsultant[] {
+  return parseConsultants(logRows(ctx, CONSULTANTS_TAB));
+}
+
+/** W125: the consultant assigned to each campus, by Campus ID. */
+export function consultantAssignments(ctx: Ctx): Record<string, ConsultantAssignment> {
+  return parseAssignments(logRows(ctx, ASSIGNMENTS_TAB));
 }
 
 /**
@@ -199,10 +214,14 @@ function withBreakup(ctx: Ctx, d: DashboardData): DashboardData {
   const plan = planCampuses(ctx);
   const rulings = safetyRulings(ctx);
   const appSchools = schools(ctx).schools;
+  const consultants = structuralConsultants(ctx);
+  const assignments = consultantAssignments(ctx);
   const withRulings: DashboardData = {
     ...d,
     schools: d.schools.map((s) => (rulings[s.schoolId] ? { ...s, ruling: rulings[s.schoolId] } : s)),
     ...(Object.keys(rulings).length ? { rulings } : {}),
+    ...(consultants.length ? { consultants } : {}),
+    ...(Object.keys(assignments).length ? { assignments } : {}),
   };
   if (!plan.length) return withRulings;
   const campusIdOf = planCampusIds(appSchools);

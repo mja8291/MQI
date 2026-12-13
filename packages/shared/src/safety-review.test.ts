@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { effectiveLevel, parseRulings, pendingReview, rulingKind, rulingNote } from './safety-review';
+import { describe, expect, it, test } from 'vitest';
+import { effectiveLevel, parseAssignments, parseConsultants, parseRulings, pendingReview, rulingKind, rulingNote } from './safety-review';
 import { joinCampusSurveys } from './budget/source';
 import type { CapturedSchool } from './api';
 
@@ -45,5 +45,37 @@ describe('W123 HOCO rulings', () => {
       { A: ruling('A', 'safe'), C: ruling('C', 'critical') },
     );
     expect(campuses.map((c) => c.unsafe)).toEqual([null, null, 'critical']);
+  });
+});
+
+describe('W125 Structural Consultants', () => {
+  test('the list keeps one per name, ignoring case and spaces, A–Z; a later contact fills a blank one', () => {
+    expect(
+      parseConsultants([
+        { Name: 'Zia  Engineers', Contact: '' },
+        { Name: 'Asif Structures', Contact: '0300' },
+        { Name: 'zia engineers', Contact: 'zia@x.pk' },
+        { Name: '  ', Contact: 'x' },
+      ]),
+    ).toEqual([
+      { name: 'Asif Structures', contact: '0300' },
+      { name: 'Zia Engineers', contact: 'zia@x.pk' },
+    ]);
+  });
+
+  test('the latest assignment per campus is in force; an empty one removes it', () => {
+    const a = parseAssignments([
+      { 'Campus ID': '947', Consultant: 'Asif Structures', 'Assigned By': 'V', 'Assigned At': '1' },
+      { 'Campus ID': '948', Consultant: 'Zia Engineers' },
+      { 'Campus ID': '947', Consultant: 'Zia Engineers', 'Assigned At': '2' },
+      { 'Campus ID': '948', Consultant: '' },
+    ]);
+    expect(Object.keys(a)).toEqual(['947']);
+    expect(a['947']).toMatchObject({ consultant: 'Zia Engineers', at: '2' });
+  });
+
+  test('a ruling carries the consultant assigned at the time', () => {
+    const r = parseRulings([{ 'Campus ID': '947', Ruling: 'safe', Observed: 'critical', Consultant: 'Asif Structures' }]);
+    expect(r['947']?.consultant).toBe('Asif Structures');
   });
 });

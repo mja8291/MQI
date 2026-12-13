@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { Role } from './permissions';
 import { ROLES } from './permissions';
-import type { SafetyRuling } from './safety-review';
+import type { ConsultantAssignment, SafetyRuling, StructuralConsultant } from './safety-review';
 import { attachmentSchema, submittedSurveySchema } from './survey';
 import type { LocationType, RatingBand, RubricItem, School } from './types';
 import type { DrillingCheck, SiteChecks } from './types';
@@ -351,6 +351,10 @@ export interface DashboardData {
   rulings?: Record<string, SafetyRuling>;
   /** W123: the Campus Survey Plan's "Done without App" campuses, for HOCO review (campusId '' when not in the App's campus list). */
   doneWithoutAppCampuses?: { campusId: string; name: string; region: string; assessment: string }[];
+  /** W125: the Structural Consultants HOCO picks from, A–Z. */
+  consultants?: StructuralConsultant[];
+  /** W125: the consultant assigned to each campus, by Campus ID. */
+  assignments?: Record<string, ConsultantAssignment>;
 }
 
 export interface CampusBreakupCount {
@@ -469,6 +473,18 @@ export interface SafetyRuleResult {
   ruling: SafetyRuling | null;
 }
 
+/** W125: assign a Structural Consultant to a campus (a name not in the list is added to it); '' removes the assignment. */
+export const safetyAssignPayload = z.object({
+  campusId: z.string().trim().min(1).max(64),
+  consultant: z.string().trim().max(120),
+  contact: z.string().trim().max(120).default(''),
+  note: z.string().trim().max(300).default(''),
+});
+export interface SafetyAssignResult {
+  assignment: ConsultantAssignment | null;
+  consultants: StructuralConsultant[];
+}
+
 export const approvePayload = z.object({ userId: z.string().max(64), role: z.enum(ROLES) });
 export interface IssuePasswordResult {
   temporaryPassword: string;
@@ -543,6 +559,8 @@ export const ACTIONS = [
   'budget.zones.save',
   // W123: a Verifier (HOCO), or an Admin, rules on a campus's Unsafe status.
   'safety.rule',
+  // W125: HOCO assigns a Structural Consultant (and adds one to the list).
+  'safety.assign',
   // W107: the Minor defects page (no sign-in): campuses' minor defects, and only their photos.
   'public.minorDefects',
   'public.photo',

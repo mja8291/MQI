@@ -14,7 +14,7 @@ import { unsafeLevel } from './safety-levels';
  * per campus is the ruling in force, and a "withdrawn" row removes it.
  */
 export const SAFETY_RULINGS_TAB = 'HOCO Safety Rulings';
-export const SAFETY_RULINGS_HEADER = ['Ruled At', 'Campus ID', 'Campus', 'Region', 'Ruling', 'Observed', 'Remark', 'Ruled By', 'Ruled By ID'] as const;
+export const SAFETY_RULINGS_HEADER = ['Ruled At', 'Campus ID', 'Campus', 'Region', 'Ruling', 'Observed', 'Remark', 'Ruled By', 'Ruled By ID', 'Consultant'] as const;
 
 export const RULING_STATUSES = ['critical', 'partial', 'safe'] as const;
 export type RulingStatus = (typeof RULING_STATUSES)[number];
@@ -37,6 +37,8 @@ export interface SafetyRuling {
   remark: string;
   by: string;
   at: string;
+  /** W125: the Structural Consultant assigned when HOCO ruled (absent: none). */
+  consultant?: string;
 }
 
 export type RulingKind = 'confirmed' | 'downgraded' | 'upgraded' | 'added';
@@ -112,7 +114,65 @@ export function parseRulings(rows: readonly Record<string, string>[]): Record<st
       remark: (r['Remark'] ?? '').trim(),
       by: (r['Ruled By'] ?? '').trim(),
       at: (r['Ruled At'] ?? '').trim(),
+      ...((r['Consultant'] ?? '').trim() ? { consultant: (r['Consultant'] ?? '').trim() } : {}),
     };
+  }
+  return out;
+}
+
+/**
+ * W125 (2026-12-13): a step before the ruling — HOCO assigns a Structural Consultant to the campus.
+ * The consultants are a list HOCO picks from (a dropdown) and adds to on the spot. Assignments are an
+ * append-only log like the rulings: the latest row per campus is in force, a row with no consultant
+ * removes it. A ruling records the consultant assigned at the time.
+ */
+export const CONSULTANTS_TAB = 'Structural Consultants';
+export const CONSULTANTS_HEADER = ['Name', 'Contact', 'Added At', 'Added By'] as const;
+export const ASSIGNMENTS_TAB = 'HOCO Consultant Assignments';
+export const ASSIGNMENTS_HEADER = ['Assigned At', 'Campus ID', 'Campus', 'Region', 'Consultant', 'Note', 'Assigned By'] as const;
+
+export interface StructuralConsultant {
+  name: string;
+  contact: string;
+}
+
+export interface ConsultantAssignment {
+  campusId: string;
+  consultant: string;
+  note: string;
+  by: string;
+  at: string;
+}
+
+/** Consultant names compared without case or extra spaces. */
+export const consultantKey = (name: string): string => name.trim().replace(/\s+/g, ' ').toLowerCase();
+
+/** The consultant list, one per name (the first spelling kept, a later contact fills a blank one), A–Z. */
+export function parseConsultants(rows: readonly Record<string, string>[]): StructuralConsultant[] {
+  const byKey = new Map<string, StructuralConsultant>();
+  for (const r of rows) {
+    const name = (r['Name'] ?? '').trim().replace(/\s+/g, ' ');
+    if (!name) continue;
+    const contact = (r['Contact'] ?? '').trim();
+    const had = byKey.get(consultantKey(name));
+    if (!had) byKey.set(consultantKey(name), { name, contact });
+    else if (!had.contact && contact) had.contact = contact;
+  }
+  return [...byKey.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The assignments in force, by Campus ID: the latest row per campus; a row with no consultant removes it. */
+export function parseAssignments(rows: readonly Record<string, string>[]): Record<string, ConsultantAssignment> {
+  const out: Record<string, ConsultantAssignment> = {};
+  for (const r of rows) {
+    const campusId = (r['Campus ID'] ?? '').trim();
+    if (!campusId) continue;
+    const consultant = (r['Consultant'] ?? '').trim();
+    if (!consultant) {
+      delete out[campusId];
+      continue;
+    }
+    out[campusId] = { campusId, consultant, note: (r['Note'] ?? '').trim(), by: (r['Assigned By'] ?? '').trim(), at: (r['Assigned At'] ?? '').trim() };
   }
   return out;
 }

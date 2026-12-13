@@ -19,7 +19,7 @@ import { getMeta, setMeta } from "@/lib/offline/db";
 import { ALL_RESPONSES_JOB, downloadAllResponses } from "@/lib/export/submitted";
 import { useJobRunning } from "@/lib/export/jobs";
 import { useAuth } from "@/lib/auth/client";
-import { HocoMarkedNotSurveyed, HocoReviewPanel, HocoSwitch, useHocoMode } from "@/components/dashboard/HocoReview";
+import { ConsultantsProvider, HocoMarkedNotSurveyed, HocoReviewPanel, HocoSwitch, useHocoMode } from "@/components/dashboard/HocoReview";
 
 const FILTERS: ("All" | RatingBand)[] = ["All", "Excellent", "Good", "Average", "Poor"];
 const BANDS: RatingBand[] = ["Excellent", "Good", "Average", "Poor"];
@@ -210,6 +210,7 @@ export default function DashboardPage() {
             data.byRegion.filter((r) => !region || r.region === region).map((r) => <RegionRow key={r.region} {...r} />)
           )}
 
+          <ConsultantsProvider data={data} onChanged={load}>
           {hoco.on ? <HocoReviewPanel data={data} region={region} onChanged={load} /> : null}
           <HocoMarkedNotSurveyed data={data} region={region} />
 
@@ -227,6 +228,7 @@ export default function DashboardPage() {
           ) : (
             listed.map((s) => <SchoolRow key={s.schoolId} school={s} reviewMode={hoco.on} onRuled={load} />)
           )}
+          </ConsultantsProvider>
           <div className="h-6" />
         </>
       )}
