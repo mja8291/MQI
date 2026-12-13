@@ -2,14 +2,14 @@ import { createContext, useCallback, useContext, useEffect, useState } from 'rea
 import type { ReactNode } from 'react';
 import { can } from '@mqi/shared';
 import type { SessionUser, WhoAmI } from '@mqi/shared';
-import { AUTH_LOST, api, getSession, setSession } from './api';
+import { AUTH_LOST, ApiCallError, api, getCachedUser, getSession, setCachedUser, setSession } from './api';
 
 type Status = 'loading' | 'signedOut' | 'signedIn' | 'noAccess' | 'mustChange';
 
 interface Auth {
   status: Status;
   user: SessionUser | null;
-  signIn(email: string, password: string): Promise<void>;
+  signIn(email: string, password: string, remember: boolean): Promise<void>;
   signOut(): void;
 }
 
@@ -20,8 +20,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<Status>(getSession() ? 'loading' : 'signedOut');
   const [user, setUser] = useState<SessionUser | null>(null);
 
-  const accept = useCallback((w: WhoAmI) => {
-    setSession(w.sessionToken);
+  const accept = useCallback((w: WhoAmI, remember?: boolean) => {
+    setSession(w.sessionToken, remember);
+    setCachedUser(w);
     setUser(w.user);
     setStatus(w.mustChangePassword ? 'mustChange' : can(w.user.role, 'budget') ? 'signedIn' : 'noAccess');
   }, []);
@@ -30,7 +31,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!getSession()) return;
     api<WhoAmI>('auth.whoami')
       .then(accept)
-      .catch(() => {
+      .catch((e: unknown) => {
+        // W132: no connection is no reason to sign out: the last answer is used until the server is reached.
+        const cached = getCachedUser<WhoAmI>();
+        if (e instanceof ApiCallError && e.code === 'NETWORK' && cached) {
+          setUser(cached.user);
+          setStatus(cached.mustChangePassword ? 'mustChange' : can(cached.user.role, 'budget') ? 'signedIn' : 'noAccess');
+          return;
+        }
         setSession(null);
         setStatus('signedOut');
       });
@@ -49,8 +57,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value: Auth = {
     status,
     user,
-    async signIn(email, password) {
-      accept(await api<WhoAmI>('auth.login', { email, password }));
+    async signIn(email, password, remember) {
+      accept(await api<WhoAmI>('auth.login', { email, password }), remember);
     },
     signOut() {
       setSession(null);

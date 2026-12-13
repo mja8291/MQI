@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Link, Route, Routes } from 'react-router';
 import { ROLE_LABEL } from '@mqi/shared';
 import './styles.css';
-import { ENV_NAME, errorText } from './lib/api';
+import { ENV_NAME, errorText, rememberChoice } from './lib/api';
 import { AuthProvider, useAuth } from './lib/auth';
 import { DataProvider } from './lib/data';
 import { HomePage } from './pages/Home';
@@ -46,6 +46,7 @@ function SignIn() {
   const { signIn } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [remember, setRemember] = useState(rememberChoice);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const submit = async (e: FormEvent) => {
@@ -53,7 +54,7 @@ function SignIn() {
     setBusy(true);
     setError('');
     try {
-      await signIn(email, password);
+      await signIn(email, password, remember);
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -71,6 +72,13 @@ function SignIn() {
       <label className="block text-[13px]">
         Password
         <input className="cell mt-1 w-full" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+      </label>
+      <label className="flex items-start gap-2 text-[13px]">
+        <input type="checkbox" className="mt-0.5" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+        <span>
+          Keep me signed in
+          <span className="block text-[11.5px] text-ink-soft">On this computer for 60 days, renewed each visit. Untick on a shared computer: you are signed out when the browser closes.</span>
+        </span>
       </label>
       {error ? <p className="text-[13px] text-warn" role="alert">{error}</p> : null}
       <button type="submit" className="btn btn-primary w-full justify-center" disabled={busy}>

@@ -17,20 +17,62 @@ export class ApiCallError extends Error {
   }
 }
 
-export function getSession(): string | null {
+/** W132: "Keep me signed in": kept on this computer (60 days, renewed on each visit), else until the browser closes. */
+const REMEMBER_KEY = 'mqi-budget-remember';
+const USER_KEY = 'mqi-budget-user';
+
+const read = (k: string): string | null => {
   try {
-    return localStorage.getItem(SESSION_KEY);
+    return localStorage.getItem(k) ?? sessionStorage.getItem(k);
+  } catch {
+    return null;
+  }
+};
+
+/** Whether the last sign-in asked to stay signed in (yes unless it said no). */
+export function rememberChoice(): boolean {
+  try {
+    return localStorage.getItem(REMEMBER_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+export function getSession(): string | null {
+  return read(SESSION_KEY);
+}
+
+export function setSession(token: string | null, remember: boolean = rememberChoice()): void {
+  try {
+    localStorage.setItem(REMEMBER_KEY, remember ? '1' : '0');
+    localStorage.removeItem(SESSION_KEY);
+    sessionStorage.removeItem(SESSION_KEY);
+    if (!token) {
+      localStorage.removeItem(USER_KEY);
+      sessionStorage.removeItem(USER_KEY);
+      return;
+    }
+    (remember ? localStorage : sessionStorage).setItem(SESSION_KEY, token);
+  } catch {
+    // Private window: the session lasts for this tab only.
+  }
+}
+
+/** The signed-in user, kept beside the session so a visit without a connection still opens. */
+export function getCachedUser<T>(): T | null {
+  const v = read(USER_KEY);
+  try {
+    return v ? (JSON.parse(v) as T) : null;
   } catch {
     return null;
   }
 }
 
-export function setSession(token: string | null): void {
+export function setCachedUser(user: unknown): void {
   try {
-    if (token) localStorage.setItem(SESSION_KEY, token);
-    else localStorage.removeItem(SESSION_KEY);
+    (rememberChoice() ? localStorage : sessionStorage).setItem(USER_KEY, JSON.stringify(user));
   } catch {
-    // Private window: the session lasts for this tab only.
+    // not kept
   }
 }
 

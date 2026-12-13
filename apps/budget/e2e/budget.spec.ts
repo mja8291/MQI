@@ -130,3 +130,28 @@ test('R&M Budget: import, cycle, two scenarios, compare and the budget book in t
     expect(download.suggestedFilename().startsWith('Budget-book-') && download.suggestedFilename().endsWith(ext)).toBe(true);
   }
 });
+
+test('W132 R&M Budget: Keep me signed in keeps the session on this computer; unticked, only until the browser closes', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByLabel('Keep me signed in')).toBeChecked();
+  await page.getByLabel('Email').fill('costs@tcf.test');
+  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  expect(await page.evaluate(() => Boolean(localStorage.getItem('mqi-budget-session')))).toBe(true);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByLabel('Keep me signed in').uncheck();
+  await page.getByLabel('Email').fill('costs@tcf.test');
+  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  expect(await page.evaluate(() => [Boolean(localStorage.getItem('mqi-budget-session')), Boolean(sessionStorage.getItem('mqi-budget-session'))])).toEqual([false, true]);
+  await page.reload(); // the same tab: still signed in
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  // The choice is remembered for the next sign-in; tick it back for the other tests.
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByLabel('Keep me signed in')).not.toBeChecked();
+});
