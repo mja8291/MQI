@@ -106,12 +106,23 @@ function SafetyBadge({ items }: { items?: string[] }) {
   // W74: Critically Unsafe (dark red) / Partially Unsafe (orange) / Safe.
   const level = unsafeLevel(items);
   const unsafe = level !== null;
+  // W127: Critically Unsafe is final only when HOCO verifies it; until then "to be verified", outlined.
+  if (level === "critical")
+    return (
+      <span
+        data-testid="to-be-verified"
+        title={`Unsafe: ${items!.join(", ")}. Critically Unsafe to be verified by HOCO.`}
+        className="text-[10.5px] font-bold px-2 py-0.5 rounded-full shrink-0 whitespace-nowrap border border-[#7F1D1D] bg-white text-[#7F1D1D]"
+      >
+        Critically Unsafe · to be verified
+      </span>
+    );
   return (
     <span
       title={unsafe ? `Unsafe: ${items!.join(", ")}` : "No unsafe item"}
-      className={`text-[10.5px] font-bold px-2 py-0.5 rounded-full shrink-0 text-white whitespace-nowrap ${level === "critical" ? "bg-[#7F1D1D]" : level === "partial" ? "bg-[#D97706]" : "bg-band-good"}`}
+      className={`text-[10.5px] font-bold px-2 py-0.5 rounded-full shrink-0 text-white whitespace-nowrap ${level === "partial" ? "bg-[#D97706]" : "bg-band-good"}`}
     >
-      {level === "critical" ? "Critically Unsafe" : level === "partial" ? "Partially Unsafe" : "Safe"}
+      {level === "partial" ? "Partially Unsafe" : "Safe"}
     </span>
   );
 }

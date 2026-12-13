@@ -101,3 +101,13 @@ describe('W126 exempted campuses', () => {
     expect(breakupView(b)).toMatchObject({ total: 7, exempted: 3, scope: 4 });
   });
 });
+
+/** W127 (2026-12-13): Critically Unsafe is final only when HOCO verifies it; the rest are "to be verified". */
+describe('W127 Critically Unsafe verified by HOCO', () => {
+  test('a survey found Critically Unsafe counts as verified only with HOCO\'s Critically Unsafe ruling', () => {
+    const p = parsePlan([row('1', 'E1', 'Alpha Campus', 'South', 'Survey with App'), row('8', 'E6', 'Theta Campus', 'South', 'Survey with App')]);
+    const ruling = { campusId: '1', name: 'Alpha Campus', region: 'South', status: 'critical' as const, observed: 'critical' as const, remark: 'Reference from HOCO sheet.', by: 'V', at: '' };
+    const b = campusBreakup(p, [{ ...captured('1', 'Alpha Campus', true), ruling }, captured('8', 'Theta Campus', true)]);
+    expect(b.withApp).toMatchObject({ surveyedCritical: 2, surveyedCriticalVerified: 1 });
+  });
+});

@@ -217,6 +217,13 @@ export function StatusBadge({ observed, ruling }: { observed: ObservedSafety; ru
   const key = level ?? "safe";
   const mild = ruling ? rulingKind(ruling) === "downgraded" : false;
   if (!ruling && observed === "none") return null;
+  // W127: a survey's Critically Unsafe without HOCO's ruling is "to be verified" (outlined).
+  if (!ruling && key === "critical")
+    return (
+      <span data-testid="safety-badge" className="text-[10.5px] font-bold px-2 py-0.5 rounded-full shrink-0 whitespace-nowrap border border-[#7F1D1D] bg-white text-[#7F1D1D]">
+        Critically Unsafe · to be verified
+      </span>
+    );
   return (
     <span
       data-testid="safety-badge"

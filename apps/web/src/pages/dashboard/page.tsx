@@ -154,7 +154,7 @@ export default function DashboardPage() {
               <DataCheck v={view} />
               <NetworkBar v={view} />
               <SummaryCards v={view} b={core} />
-              <SafetyMatrix v={view} critical={core.withApp.surveyedCritical} />
+              <SafetyMatrix v={view} critical={core.withApp.surveyedCritical} verified={core.withApp.surveyedCriticalVerified} />
               <AppProgress b={core} />
               {data.breakup ? <RegionBreakup b={data.breakup} only={region || undefined} /> : null}
             </>

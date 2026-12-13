@@ -248,6 +248,8 @@ function breakupCore(plan: readonly PlanCampus[], captured: readonly CapturedSch
       surveyedUnsafe: surveyedList.filter(appUnsafe).length,
       // W74: of those, Critically Unsafe (Soundness, ceiling cracks, Column).
       surveyedCritical: surveyedList.filter((c) => levelOf(c) === 'critical').length,
+      // W127: only HOCO's ruling makes Critically Unsafe final; the survey's finding alone is "to be verified".
+      surveyedCriticalVerified: surveyedList.filter((c) => levelOf(c) === 'critical' && surveyed.get(c)?.ruling?.status === 'critical').length,
       surveyedSafe: surveyedList.filter((c) => !appUnsafe(c)).length,
       remaining: withApp.length - surveyedList.length,
       hocoUnsafeNotSurveyed: withApp.filter((c) => !surveyed.has(c) && effectiveLevel('none', rulingOf(c)) !== null).length,
