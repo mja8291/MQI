@@ -1036,3 +1036,11 @@ describe('W125 HOCO assigns a Structural Consultant', () => {
     expect(code(assign(admin, '947', 'Someone Consulting'))).toBe('ok');
   });
 });
+
+describe('W127 a new log tab gets each column once', () => {
+  test('the first ruling creates the rulings tab with a single header', () => {
+    ok(call('safety.rule', { campusId: '947', status: 'safe', remark: 'Checked on site by HOCO' }, login('verifier@tcf.test')));
+    const header = env.responses.header('HOCO Safety Rulings')!;
+    expect(new Set(header).size).toBe(header.length);
+  });
+});

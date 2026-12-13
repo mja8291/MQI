@@ -11,8 +11,10 @@ import type { Env } from './ports';
 export function ensureHeader(env: Env, tab: string, desired: readonly string[]): string[] {
   const header = env.responses.header(tab);
   if (header === null || header.length === 0) {
-    env.responses.createTab(tab, [...desired]);
-    return [...desired];
+    // W127 fix: a new tab gets each column once (desired may repeat the row keys; a repeat had doubled the header).
+    const cols = [...new Set(desired)];
+    env.responses.createTab(tab, cols);
+    return cols;
   }
   const missing = missingColumns(header, desired);
   if (missing.length) {
