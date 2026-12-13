@@ -342,7 +342,7 @@ export function RulingForm({
   );
 }
 
-type Source = "app" | "plan" | "none";
+type Source = "app" | "plan" | "exempt" | "none";
 interface Candidate {
   campusId: string;
   name: string;
@@ -352,7 +352,7 @@ interface Candidate {
   ruling?: SafetyRuling;
   detail: string;
 }
-const SOURCE_LABEL: Record<Source, string> = { app: "App survey", plan: "Done without App", none: "Not surveyed" };
+const SOURCE_LABEL: Record<Source, string> = { app: "App survey", plan: "Done without App", exempt: "Exempted, not surveyed", none: "Not surveyed" };
 
 /** Every campus HOCO can review: App surveys, the plan's Done without App campuses, and those HOCO marked without a survey. */
 export function reviewCandidates(data: DashboardData): Candidate[] {
@@ -381,6 +381,20 @@ export function reviewCandidates(data: DashboardData): Candidate[] {
       detail: c.assessment ? `Checked before the App: ${c.assessment}` : "",
     });
   }
+  // W126: exempted campuses (PSSP/PSRP, Last 5 yr) are listed too: HOCO may mark them Unsafe directly.
+  for (const c of data.exemptedCampuses ?? []) {
+    if (!c.campusId || out.has(c.campusId)) continue;
+    const ruling = rulings[c.campusId];
+    out.set(c.campusId, {
+      campusId: c.campusId,
+      name: c.name,
+      region: c.region,
+      source: "exempt",
+      observed: "none",
+      ruling,
+      detail: `Exempted (${c.category === "PSSP/PSRP Deduction" ? "PSSP/PSRP" : "last 5 years"})${ruling ? " · MQI App survey pending" : ""}`,
+    });
+  }
   for (const r of Object.values(rulings)) {
     if (out.has(r.campusId)) continue;
     out.set(r.campusId, { campusId: r.campusId, name: r.name, region: r.region, source: "none", observed: "none", ruling: r, detail: "MQI App survey pending" });
@@ -390,7 +404,7 @@ export function reviewCandidates(data: DashboardData): Candidate[] {
 
 /** Campuses HOCO marked Unsafe before any survey: listed for everyone as "MQI App survey pending". */
 export function HocoMarkedNotSurveyed({ data, region }: { data: DashboardData; region: string }) {
-  const list = reviewCandidates(data).filter((c) => c.source === "none" && effectiveLevel(c.observed, c.ruling) !== null && (!region || c.region === region));
+  const list = reviewCandidates(data).filter((c) => (c.source === "none" || c.source === "exempt") && effectiveLevel(c.observed, c.ruling) !== null && (!region || c.region === region));
   if (!list.length) return null;
   return (
     <section data-testid="hoco-not-surveyed" className="mt-5">
@@ -403,7 +417,7 @@ export function HocoMarkedNotSurveyed({ data, region }: { data: DashboardData; r
           <div className="min-w-0 flex-1">
             <div className="text-[13px] font-semibold leading-snug">{c.name}</div>
             <div className="text-[11px] text-ink-faint">
-              {c.region} · Campus ID {c.campusId} · MQI App survey pending
+              {c.region} · Campus ID {c.campusId} · {c.source === "exempt" ? "Exempted · " : ""}MQI App survey pending
             </div>
             {c.ruling ? <RulingNote ruling={c.ruling} /> : null}
           </div>
@@ -479,6 +493,7 @@ export function HocoReviewPanel({ data, region, onChanged }: { data: DashboardDa
           <option value="all">Every source</option>
           <option value="app">App survey</option>
           <option value="plan">Done without App</option>
+          <option value="exempt">Exempted, not surveyed</option>
           <option value="none">Not surveyed</option>
         </select>
         <select aria-label="Consultant filter" value={consultant} onChange={(e) => (setConsultant(e.target.value), setShown(PAGE))} className={select}>

@@ -38,7 +38,9 @@ describe('W63 campus breakup', () => {
   test('app surveys match by School ID, else by name; Safe/Unsafe from the app; others are outside the plan', () => {
     const b = campusBreakup(plan, [captured('1', 'Alpha', true), captured('99', 'Zeta Campus'), captured('2', 'Beta Campus'), captured('42', 'Unknown')]);
     expect(b.withApp).toMatchObject({ surveyed: 2, surveyedUnsafe: 1, surveyedSafe: 1, remaining: 0, eCompoundsVisited: 2 });
-    expect(b.surveyedOutsidePlan).toBe(2); // Beta is exempt, Unknown is not in the plan
+    // W126: Beta is exempted: counted with the exempted, not outside. Unknown is not in the plan.
+    expect(b.surveyedOutsidePlan).toBe(1);
+    expect(b.exemptReview).toEqual({ surveyed: 1, unsafe: 0, hocoUnsafeNotSurveyed: 0 });
     const south = b.byRegion.find((r) => r.region === 'South')!;
     expect(south).toMatchObject({ total: 3, withApp: 1, surveyed: 1, surveyedUnsafe: 1, remaining: 0, doneWithoutApp: 1, safe: 1, unsafe: 0, last5: 1 });
   });
@@ -80,5 +82,22 @@ describe('W65 breakup view', () => {
     expect(regions.reduce((a, r) => a + r.total.campuses, 0)).toBe(b.total.campuses);
     expect(b.regions!.South!.withApp.surveyed).toBe(1);
     expect(b.regions!.North!.withApp.surveyed).toBe(0);
+  });
+});
+
+/** W126 (2026-12-13): exempted campuses may be surveyed, and HOCO may mark them Unsafe directly. */
+describe('W126 exempted campuses', () => {
+  test('a surveyed exempted campus counts with the exempted (Unsafe from its survey); a HOCO ruling marks one not surveyed', () => {
+    const app = [
+      { schoolId: 'C2', name: 'Beta Campus', region: 'South', area: '', schoolIds: ['2', '3'] },
+      { schoolId: 'C6', name: 'Eps Campus', region: 'North', area: '', schoolIds: ['6'] },
+      { schoolId: 'C7', name: 'Eta Campus', region: 'North', area: '', schoolIds: ['7'] },
+    ] as unknown as School[];
+    const ruling = { campusId: 'C6', name: 'Eps Campus', region: 'North', status: 'critical' as const, observed: 'none' as const, remark: 'r', by: 'V', at: '' };
+    const b = campusBreakup(plan, [captured('C2', 'Beta Campus', true)], app, { C6: ruling });
+    expect(b.exemptReview).toEqual({ surveyed: 1, unsafe: 2, hocoUnsafeNotSurveyed: 1 });
+    expect(b.surveyedOutsidePlan).toBe(0);
+    // The totals don't move: exempted stay exempted.
+    expect(breakupView(b)).toMatchObject({ total: 7, exempted: 3, scope: 4 });
   });
 });

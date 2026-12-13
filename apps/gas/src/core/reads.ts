@@ -1,4 +1,4 @@
-import { ASSIGNMENTS_TAB, CONSULTANTS_TAB, parseAssignments, parseConsultants, SAFETY_RULINGS_TAB, parseRulings, planCampusIds, base64Encode, publicPhotoPayload, minorDefects, ATTACHMENTS_TAB, campusDetail, campusTracker, MAINTENANCE_COLUMNS, campusDetailsPayload, reportCampus, summarizeMaintenance, CAMPUS_ADDITIONS_TAB, applyCampusAdditions, PLAN_TAB, RM_PLAN_TAB, campusBreakup, markRmPlanned, parsePlan, rmPlanIds, RESPONSES_TAB, SHARED_LOCATION_TYPES, cellCondition, isUnsafe, migrateLocationType, rubricGroupsForLocation, siblingExternalPayload, buildDashboard, DASHBOARD_COLUMNS, exportRowsPayload, foundSurveyFromRows, parseSchools, surveyGetPayload } from '@mqi/shared';
+import { isExemptCategory, ASSIGNMENTS_TAB, CONSULTANTS_TAB, parseAssignments, parseConsultants, SAFETY_RULINGS_TAB, parseRulings, planCampusIds, base64Encode, publicPhotoPayload, minorDefects, ATTACHMENTS_TAB, campusDetail, campusTracker, MAINTENANCE_COLUMNS, campusDetailsPayload, reportCampus, summarizeMaintenance, CAMPUS_ADDITIONS_TAB, applyCampusAdditions, PLAN_TAB, RM_PLAN_TAB, campusBreakup, markRmPlanned, parsePlan, rmPlanIds, RESPONSES_TAB, SHARED_LOCATION_TYPES, cellCondition, isUnsafe, migrateLocationType, rubricGroupsForLocation, siblingExternalPayload, buildDashboard, DASHBOARD_COLUMNS, exportRowsPayload, foundSurveyFromRows, parseSchools, surveyGetPayload } from '@mqi/shared';
 import type { ConsultantAssignment, StructuralConsultant, SafetyRuling, FileGetResult, MinorDefectsResult, ExportSummaryResult, PlanCampus, LastMaintenance, ReportCampus, Condition, DashboardData,ExportRowsResult, FoundSurvey, LocationType, SchoolsResult, SharedLocation, SiblingExternalResult } from '@mqi/shared';
 import type { Ctx } from './context';
 import { fail } from './errors';
@@ -231,6 +231,9 @@ function withBreakup(ctx: Ctx, d: DashboardData): DashboardData {
     doneWithoutAppCampuses: plan
       .filter((c) => c.category === 'Done without App')
       .map((c) => ({ campusId: campusIdOf(c), name: c.name, region: c.region, assessment: c.assessment })),
+    exemptedCampuses: plan
+      .filter((c) => isExemptCategory(c.category))
+      .map((c) => ({ campusId: campusIdOf(c), name: c.name, region: c.region, category: c.category })),
   };
 }
 

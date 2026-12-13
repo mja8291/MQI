@@ -351,6 +351,8 @@ export interface DashboardData {
   rulings?: Record<string, SafetyRuling>;
   /** W123: the Campus Survey Plan's "Done without App" campuses, for HOCO review (campusId '' when not in the App's campus list). */
   doneWithoutAppCampuses?: { campusId: string; name: string; region: string; assessment: string }[];
+  /** W126: the exempted campuses (PSSP/PSRP, Last 5 yr), for HOCO's review list. */
+  exemptedCampuses?: { campusId: string; name: string; region: string; category: string }[];
   /** W125: the Structural Consultants HOCO picks from, A–Z. */
   consultants?: StructuralConsultant[];
   /** W125: the consultant assigned to each campus, by Campus ID. */
@@ -395,7 +397,13 @@ export interface CampusBreakupCore {
     /** v2 (W65): those campuses. */
     notInAppListCampuses?: { name: string; region: string; eCompoundNo: string }[];
   };
-  /** Campuses surveyed with the app that the plan puts in another category, or doesn't list. */
+  /**
+   * W126: the exempted campuses (PSSP/PSRP, Last 5 yr) are outside the survey target but may still be
+   * surveyed, and HOCO may mark them Unsafe directly: surveyed with the App, Unsafe (by the survey or
+   * HOCO), and of those marked by HOCO without a survey.
+   */
+  exemptReview?: { surveyed: number; unsafe: number; hocoUnsafeNotSurveyed: number };
+  /** Campuses surveyed with the app that the plan puts in another category (not exempted, W126), or doesn't list. */
   surveyedOutsidePlan: number;
   /** v2 (W65): those campuses; they are in no total. */
   outsidePlanCampuses?: OutsideScopeCampus[];

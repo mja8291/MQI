@@ -45,6 +45,9 @@ export function markRmPlanned<S extends { schoolId: string; schoolIds?: string[]
   return schools.map((s) => (unitSchoolIds(s).some((id) => ids.has(id)) ? { ...s, rmPlanned: true } : s));
 }
 
+/** W126: the categories outside the survey target (they may still be surveyed and ruled by HOCO). */
+export const isExemptCategory = (category: string): boolean => category === 'PSSP/PSRP Deduction' || category === 'Last 5 Year Exemption';
+
 export const PLAN_CATEGORIES = ['PSSP/PSRP Deduction', 'Done without App', 'Last 5 Year Exemption', 'Survey with App'] as const;
 export type PlanCategory = (typeof PLAN_CATEGORIES)[number];
 
@@ -202,11 +205,15 @@ function breakupCore(plan: readonly PlanCampus[], captured: readonly CapturedSch
 
   // Surveyed with the app: the dashboard's campuses (latest real survey each), matched to the plan.
   const surveyed = new Map<PlanCampus, CapturedSchool>();
+  // W126: exempted campuses may be surveyed too; they are counted with the exempted, not "outside".
+  const exemptSurveyed = new Map<PlanCampus, CapturedSchool>();
   const outside: OutsideScopeCampus[] = [];
   for (const s of captured) {
     const c = find(key(s));
     if (c && c.category === 'Survey with App') {
       if (!surveyed.has(c)) surveyed.set(c, s);
+    } else if (c && isExemptCategory(c.category)) {
+      if (!exemptSurveyed.has(c)) exemptSurveyed.set(c, s);
     } else outside.push({ name: s.name, schoolId: s.schoolId, region: c?.region || s.region, category: c?.category || 'Not in the plan' });
   }
   const levelOf = (c: PlanCampus) => {
@@ -225,6 +232,11 @@ function breakupCore(plan: readonly PlanCampus[], captured: readonly CapturedSch
   const notInAppList = appSchools.length ? withApp.filter((c) => !c.ids.some((id) => appFind({ schoolId: id, name: '' })) && !appFind({ schoolId: '', name: c.name })) : [];
 
   const done = of('Done without App');
+  const exempt = plan.filter((c) => isExemptCategory(c.category));
+  const exemptLevel = (c: PlanCampus) => {
+    const s = exemptSurveyed.get(c);
+    return s ? effectiveLevel(observedFromItems(s.unsafeItems), s.ruling ?? rulingOf(c)) : effectiveLevel('none', rulingOf(c));
+  };
   return {
     total: count(plan.length, allEcos),
     pssp: count(of('PSSP/PSRP Deduction').length, allEcos - inDone),
@@ -242,6 +254,11 @@ function breakupCore(plan: readonly PlanCampus[], captured: readonly CapturedSch
       eCompoundsVisited: new Set(surveyedList.map((c) => c.eCompoundNo).filter(Boolean)).size,
       notInAppList: notInAppList.length,
       notInAppListCampuses: notInAppList.map((c) => ({ name: c.name, region: c.region, eCompoundNo: c.eCompoundNo })),
+    },
+    exemptReview: {
+      surveyed: exempt.filter((c) => exemptSurveyed.has(c)).length,
+      unsafe: exempt.filter((c) => exemptLevel(c) !== null).length,
+      hocoUnsafeNotSurveyed: exempt.filter((c) => !exemptSurveyed.has(c) && effectiveLevel('none', rulingOf(c)) !== null).length,
     },
     surveyedOutsidePlan: outside.length,
     outsidePlanCampuses: outside,

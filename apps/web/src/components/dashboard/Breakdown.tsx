@@ -26,7 +26,7 @@ const plural = (n: number, one: string, many: string) => `${fmt(n)} ${n === 1 ? 
 const campusesEco = (campuses: number, eco: number) => `${plural(campuses, "campus", "campuses")} · ${plural(eco, "E-compound", "E-compounds")}`;
 
 const DEFINITIONS = {
-  exempted: "Not surveyed: PSSP/PSRP (separate budget) and campuses built in the last five years.",
+  exempted: "Outside the survey target: PSSP/PSRP (separate budget) and campuses built in the last five years. They may still be surveyed, and HOCO may mark them Unsafe.",
   assessed: "Campuses with a result: checked without the App, plus Survey with App campuses already surveyed.",
   pending: "Survey with App campuses not surveyed yet.",
 } as const;
@@ -142,6 +142,14 @@ export function SummaryCards({ v, b }: { v: BreakupView; b: CampusBreakupCore })
         <div className="text-[11px] text-ink-faint mb-1.5">{campusesEco(v.exempted, v.exemptedEco)}</div>
         <Line color={C.exempted} label="PSSP/PSRP" value={campusesEco(b.pssp.campuses, b.pssp.eCompounds)} />
         <Line color={C.exempted} label="Last 5 yr" value={campusesEco(b.last5.campuses, b.last5.eCompounds)} />
+        {b.exemptReview?.surveyed ? <Line color={C.exempted} label="Surveyed anyway" value={fmt(b.exemptReview.surveyed)} /> : null}
+        {b.exemptReview?.unsafe ? (
+          <Line
+            color="#B42318"
+            label="Unsafe"
+            value={`${fmt(b.exemptReview.unsafe)}${b.exemptReview.hocoUnsafeNotSurveyed ? ` (${fmt(b.exemptReview.hocoUnsafeNotSurveyed)} by HOCO, survey pending)` : ""}`}
+          />
+        ) : null}
       </Card>
       <Card id="card-assessed" title="Assessed" def={DEFINITIONS.assessed} color={C.assessed}>
         <div className="font-display text-[26px] font-semibold text-ink leading-tight tabular-nums">
