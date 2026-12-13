@@ -78,6 +78,13 @@ export default function DashboardPage() {
 
   // The MQI sections cover the App surveys (the dashboard's campus list), in the chosen region.
   const inRegion = data ? data.schools.filter((s) => !region || s.region === region) : [];
+  // W128: every campus HOCO verified Critically Unsafe (surveyed with the App or not), in the region shown.
+  const hocoCritical = useMemo(() => {
+    const surveyed = new Set((data?.schools ?? []).map((s) => s.schoolId));
+    const all = Object.values(data?.rulings ?? {}).filter((r) => r.status === "critical" && (!region || r.region === region));
+    const withApp = all.filter((r) => surveyed.has(r.campusId)).length;
+    return { total: all.length, withApp, notWithApp: all.length - withApp };
+  }, [data, region]);
   const distribution = Object.fromEntries(BANDS.map((b) => [b, inRegion.filter((s) => s.band === b).length])) as Record<RatingBand, number>;
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const matches = (s: (typeof inRegion)[number]) =>
@@ -154,7 +161,7 @@ export default function DashboardPage() {
               <DataCheck v={view} />
               <NetworkBar v={view} />
               <SummaryCards v={view} b={core} />
-              <SafetyMatrix v={view} critical={core.withApp.surveyedCritical} verified={core.withApp.surveyedCriticalVerified} />
+              <SafetyMatrix v={view} critical={core.withApp.surveyedCritical} verified={core.withApp.surveyedCriticalVerified} hoco={hocoCritical} />
               <AppProgress b={core} />
               {data.breakup ? <RegionBreakup b={data.breakup} only={region || undefined} /> : null}
             </>

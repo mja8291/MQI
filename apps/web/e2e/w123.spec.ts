@@ -59,6 +59,9 @@ test('W123: a Verifier rules out an Unsafe campus and marks a campus not surveye
   await expect(notSurveyed).toContainText('MQI App survey pending');
   await panel.getByLabel('Review status').selectOption('added');
   await expect(panel.getByTestId('review-row').filter({ hasText: 'GGPS Test Added' }).getByTestId('safety-badge')).toHaveText('Critically Unsafe · HOCO');
+  // W128: the dashboard totals every campus HOCO verified Critically Unsafe, surveyed with the App or not.
+  await expect(page.getByTestId('hoco-verified-total')).toContainText('1 Critically Unsafe verified by HOCO in all', { timeout: 20_000 });
+  await expect(page.getByTestId('hoco-verified-total')).toContainText('1 not yet surveyed with the App');
   await panel.getByLabel('Unsafe type').selectOption('safe');
   await expect(panel.getByTestId('review-row')).toHaveCount(0);
   await panel.getByLabel('Unsafe type').selectOption('all');

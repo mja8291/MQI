@@ -177,7 +177,17 @@ export function SummaryCards({ v, b }: { v: BreakupView; b: CampusBreakupCore })
 }
 
 /** d) Safe / Unsafe × Without App / With App, of the assessed campuses only. */
-export function SafetyMatrix({ v, critical, verified }: { v: BreakupView; /** W74: App surveys Critically Unsafe. */ critical?: number; /** W127: of those, verified by HOCO. */ verified?: number }) {
+export function SafetyMatrix({
+  v,
+  critical,
+  verified,
+  hoco,
+}: {
+  v: BreakupView;
+  /** W74: App surveys Critically Unsafe. */ critical?: number;
+  /** W127: of those, verified by HOCO. */ verified?: number;
+  /** W128: every campus HOCO verified Critically Unsafe, surveyed with the App or not. */ hoco?: { total: number; withApp: number; notWithApp: number };
+}) {
   const cell = "px-2 py-2 text-right tabular-nums";
   return (
     <section aria-label="Safety result" className="rounded-2xl border border-border bg-card p-3.5 mb-3">
@@ -216,6 +226,11 @@ export function SafetyMatrix({ v, critical, verified }: { v: BreakupView; /** W7
         </p>
       ) : null}
       <p className="text-[11px] text-ink-faint mt-1">Out of {fmt(v.assessed)} assessed campuses</p>
+      {hoco && hoco.total > 0 ? (
+        <p data-testid="hoco-verified-total" className="mt-2 rounded-lg bg-[#FEF2F2] px-2.5 py-1.5 text-[12px] text-[#7F1D1D]">
+          <b>{fmt(hoco.total)} Critically Unsafe verified by HOCO in all</b> · {fmt(hoco.withApp)} surveyed with the App · {fmt(hoco.notWithApp)} not yet surveyed with the App
+        </p>
+      ) : null}
     </section>
   );
 }
