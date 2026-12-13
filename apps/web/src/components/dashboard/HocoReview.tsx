@@ -449,17 +449,13 @@ export function hocoMatch(c: Candidate, f: HocoFilters, assignments: Record<stri
 /** W129: HOCO's tools above the campus list: the pending count, the slicers, and marking a campus not surveyed. */
 export function HocoTools({
   candidates,
-  known,
   filters,
   setFilters,
-  onChanged,
 }: {
   /** The campuses in the region shown. */
   candidates: Candidate[];
-  known: ReadonlySet<string>;
   filters: HocoFilters;
   setFilters: (f: HocoFilters) => void;
-  onChanged: () => void;
 }) {
   const { consultants } = useConsultants();
   const pendingCount = candidates.filter((c) => pendingReview(c.observed, c.ruling)).length;
@@ -509,7 +505,6 @@ export function HocoTools({
           ))}
         </select>
       </div>
-      <AddCampus known={known} onChanged={onChanged} />
     </section>
   );
 }
@@ -565,9 +560,10 @@ export function CandidateRow({ c, reviewMode, onRuled }: { c: Candidate; reviewM
 }
 
 /** A campus not surveyed yet, marked Unsafe directly; the later survey completes its MQI evaluation. */
-function AddCampus({ known, onChanged }: { known: ReadonlySet<string>; onChanged: () => void }) {
+/** W131: under the campus list's one search box: a button, then the campuses not in the list that match the search. */
+export function AddCampus({ known, query, onChanged }: { known: ReadonlySet<string>; query: string; onChanged: () => void }) {
   const [schools, setSchools] = useState<School[]>([]);
-  const [query, setQuery] = useState("");
+  const [shown, setShown] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   useEffect(() => {
     void getCachedSchools().then((cached) => cached && setSchools((s) => (s.length ? s : cached)));
@@ -585,18 +581,18 @@ function AddCampus({ known, onChanged }: { known: ReadonlySet<string>; onChanged
     ? schools.filter((s) => !known.has(s.schoolId) && words.every((w) => `${s.name} ${s.schoolId} ${s.region ?? ""} ${(s.otherNames ?? []).join(" ")}`.toLowerCase().includes(w))).slice(0, 8)
     : [];
   return (
-    <div className="mt-3 border-t border-dashed border-border pt-3">
-      <div className="mb-1 text-[12px] font-semibold text-brand-deep">Mark a campus not surveyed yet as Unsafe</div>
-      <input
-        type="search"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        placeholder="Find the campus by name or Campus ID"
-        aria-label="Find a campus to mark Unsafe"
-        className="w-full rounded-lg border border-border bg-white px-2.5 py-2 text-[13px]"
-      />
-      {words.length && !matches.length ? <p className="mt-1 text-[11.5px] text-ink-faint">No campus not yet reviewed matches.</p> : null}
-      {matches.map((s) => (
+    <div data-testid="add-campus" className="mb-2">
+      <button
+        type="button"
+        aria-expanded={shown}
+        onClick={() => setShown((v) => !v)}
+        className={`rounded-lg border px-3 py-1.5 text-[12.5px] font-semibold ${shown ? "border-[#7F1D1D] bg-[#FEF2F2] text-[#7F1D1D]" : "border-border bg-white text-brand-deep"}`}
+      >
+        Mark a campus not surveyed yet as Unsafe
+      </button>
+      {shown && !words.length ? <p className="mt-1 text-[11.5px] text-ink-faint">Type the campus name or Campus ID in the search box above.</p> : null}
+      {shown && words.length && !matches.length ? <p className="mt-1 text-[11.5px] text-ink-faint">No campus outside the list matches the search.</p> : null}
+      {(shown ? matches : []).map((s) => (
         <div key={s.schoolId} className="border-b border-border py-2">
           <div className="flex items-center gap-2">
             <div className="min-w-0 flex-1 text-[12.5px]">
@@ -613,7 +609,7 @@ function AddCampus({ known, onChanged }: { known: ReadonlySet<string>; onChanged
               observed="none"
               onDone={() => {
                 setOpen(null);
-                setQuery("");
+                setShown(false);
                 onChanged();
               }}
               onCancel={() => setOpen(null)}

@@ -58,10 +58,13 @@ test('W123: a Verifier rules out an Unsafe campus and marks a campus not surveye
   await expect(ruled).toContainText('Checked before the App: Unsafe'); // the observation stays on record
 
   // A campus not surveyed, marked Critically Unsafe directly: listed for everyone as pending its MQI App survey.
-  await panel.getByLabel('Find a campus to mark Unsafe').fill('GGPS Test Added');
-  await panel.getByRole('button', { name: 'Mark Unsafe' }).click();
-  await panel.getByLabel('HOCO remark').fill('Roof slab cracked, reported by the Area Manager');
-  await panel.getByRole('button', { name: 'Save ruling' }).click();
+  // W131: the one search box finds it; the button below it lists the campuses outside the list.
+  await page.getByLabel('Search campuses').fill('GGPS Test Added');
+  const add = page.getByTestId('add-campus');
+  await add.getByRole('button', { name: 'Mark a campus not surveyed yet as Unsafe' }).click();
+  await add.getByRole('button', { name: 'Mark Unsafe' }).click();
+  await add.getByLabel('HOCO remark').fill('Roof slab cracked, reported by the Area Manager');
+  await add.getByRole('button', { name: 'Save ruling' }).click();
   await panel.getByLabel('Review status').selectOption('added');
   // W129: in the one campus list, with HOCO's filters.
   await expect(list.getByTestId('review-row').filter({ hasText: 'GGPS Test Added' })).toContainText('MQI App survey pending', { timeout: 20_000 });
@@ -72,6 +75,7 @@ test('W123: a Verifier rules out an Unsafe campus and marks a campus not surveye
   await panel.getByLabel('Unsafe type').selectOption('safe');
   await expect(list.getByTestId('review-row')).toHaveCount(0);
   await panel.getByLabel('Unsafe type').selectOption('all');
+  await page.getByLabel('Search campuses').fill('');
 
 });
 

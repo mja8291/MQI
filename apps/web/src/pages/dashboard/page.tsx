@@ -19,7 +19,7 @@ import { getMeta, setMeta } from "@/lib/offline/db";
 import { ALL_RESPONSES_JOB, downloadAllResponses } from "@/lib/export/submitted";
 import { useJobRunning } from "@/lib/export/jobs";
 import { useAuth } from "@/lib/auth/client";
-import { CandidateRow, ConsultantsProvider, HOCO_FILTERS, HocoSwitch, HocoTools, hocoMarkedNoSurvey, hocoMatch, reviewCandidates, useHocoMode } from "@/components/dashboard/HocoReview";
+import { AddCampus, CandidateRow, ConsultantsProvider, HOCO_FILTERS, HocoSwitch, HocoTools, hocoMarkedNoSurvey, hocoMatch, reviewCandidates, useHocoMode } from "@/components/dashboard/HocoReview";
 import type { Candidate, HocoFilters } from "@/components/dashboard/HocoReview";
 import { pendingReview } from "@mqi/shared";
 
@@ -246,7 +246,7 @@ export default function DashboardPage() {
           )}
 
           <ConsultantsProvider data={data} onChanged={load}>
-          {hoco.on ? <HocoTools candidates={regionCandidates} known={new Set(candidates.map((c) => c.campusId))} filters={hocoFilters} setFilters={setHocoFilters} onChanged={load} /> : null}
+          {hoco.on ? <HocoTools candidates={regionCandidates} filters={hocoFilters} setFilters={setHocoFilters} /> : null}
 
           <Heading
             sub={`${fmt(entries.length)} shown${shownOthers ? ` · ${fmt(entries.length - shownOthers)} surveyed with the App · ${fmt(shownOthers)} without an App survey` : ""}`}
@@ -261,6 +261,7 @@ export default function DashboardPage() {
             aria-label="Search campuses"
             className="w-full mb-2 rounded-lg border border-border bg-white px-3 py-2.5 text-[14px] text-ink"
           />
+          {hoco.on ? <AddCampus known={new Set(candidates.map((c) => c.campusId))} query={query} onChanged={load} /> : null}
           <div data-testid="campus-list">
             {entries.length === 0 ? (
               <p className="text-xs text-ink-faint py-3">{query.trim() ? `No campus matches "${query.trim()}".` : "No campus matches these filters."}</p>
