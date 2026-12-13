@@ -26,9 +26,9 @@ const plural = (n: number, one: string, many: string) => `${fmt(n)} ${n === 1 ? 
 const campusesEco = (campuses: number, eco: number) => `${plural(campuses, "campus", "campuses")} · ${plural(eco, "E-compound", "E-compounds")}`;
 
 const DEFINITIONS = {
-  exempted: "Outside the survey target: PSSP/PSRP (separate budget) and campuses built in the last five years. They may still be surveyed, and HOCO may mark them Unsafe.",
-  assessed: "Campuses with a result: checked without the App, plus Survey with App campuses already surveyed.",
-  pending: "Survey with App campuses not surveyed yet.",
+  exempted: "Outside the survey target: PSSP/PSRP (separate budget) and campuses built in the last five years. They may still be surveyed. One HOCO marks Unsafe before its survey counts as Assessed Without App.",
+  assessed: "Campuses with a result: checked without the App or marked Unsafe by HOCO before an App survey (Without App), plus campuses surveyed with the App.",
+  pending: "Survey with App campuses not surveyed yet and not marked Unsafe by HOCO.",
 } as const;
 
 function InfoTip({ text, label }: { text: string; label: string }) {
@@ -143,12 +143,11 @@ export function SummaryCards({ v, b }: { v: BreakupView; b: CampusBreakupCore })
         <Line color={C.exempted} label="PSSP/PSRP" value={campusesEco(b.pssp.campuses, b.pssp.eCompounds)} />
         <Line color={C.exempted} label="Last 5 yr" value={campusesEco(b.last5.campuses, b.last5.eCompounds)} />
         {b.exemptReview?.surveyed ? <Line color={C.exempted} label="Surveyed anyway" value={fmt(b.exemptReview.surveyed)} /> : null}
-        {b.exemptReview?.unsafe ? (
-          <Line
-            color="#B42318"
-            label="Unsafe"
-            value={`${fmt(b.exemptReview.unsafe)}${b.exemptReview.hocoUnsafeNotSurveyed ? ` (${fmt(b.exemptReview.hocoUnsafeNotSurveyed)} by HOCO, survey pending)` : ""}`}
-          />
+        {b.exemptReview && b.exemptReview.unsafe - b.exemptReview.hocoUnsafeNotSurveyed > 0 ? (
+          <Line color="#B42318" label="Surveyed, Unsafe" value={fmt(b.exemptReview.unsafe - b.exemptReview.hocoUnsafeNotSurveyed)} />
+        ) : null}
+        {b.exemptReview?.hocoUnsafeNotSurveyed ? (
+          <p className="mt-1 text-[11px] text-ink-faint">{fmt(b.exemptReview.hocoUnsafeNotSurveyed)} more marked Unsafe by HOCO are counted under Assessed, Without App.</p>
         ) : null}
       </Card>
       <Card id="card-assessed" title="Assessed" def={DEFINITIONS.assessed} color={C.assessed}>
@@ -165,6 +164,11 @@ export function SummaryCards({ v, b }: { v: BreakupView; b: CampusBreakupCore })
           />
         </div>
         <Line color={C.without} label="Without App" value={fmt(v.assessedWithout)} />
+        {v.hocoWithout ? (
+          <div data-testid="hoco-without" className="pl-3.5 text-[11px] text-ink-faint">
+            incl. {fmt(v.hocoWithout)} marked Unsafe by HOCO, MQI App survey pending
+          </div>
+        ) : null}
         <Line color={C.with} label="With App" value={fmt(v.assessedWith)} />
       </Card>
       <Card id="card-pending" title="Pending" def={DEFINITIONS.pending} color={C.pending}>

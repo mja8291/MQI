@@ -97,8 +97,10 @@ describe('W126 exempted campuses', () => {
     const b = campusBreakup(plan, [captured('C2', 'Beta Campus', true)], app, { C6: ruling });
     expect(b.exemptReview).toEqual({ surveyed: 1, unsafe: 2, hocoUnsafeNotSurveyed: 1 });
     expect(b.surveyedOutsidePlan).toBe(0);
-    // The totals don't move: exempted stay exempted.
-    expect(breakupView(b)).toMatchObject({ total: 7, exempted: 3, scope: 4 });
+    // W129: the one HOCO marked (not surveyed) counts as Assessed Without App, Unsafe; the totals still add up.
+    const v = breakupView(b);
+    expect(v).toMatchObject({ total: 7, exempted: 2, scope: 5, hocoWithout: 1 });
+    expect(v.failed).toEqual([]);
   });
 });
 
@@ -109,5 +111,18 @@ describe('W127 Critically Unsafe verified by HOCO', () => {
     const ruling = { campusId: '1', name: 'Alpha Campus', region: 'South', status: 'critical' as const, observed: 'critical' as const, remark: 'Reference from HOCO sheet.', by: 'V', at: '' };
     const b = campusBreakup(p, [{ ...captured('1', 'Alpha Campus', true), ruling }, captured('8', 'Theta Campus', true)]);
     expect(b.withApp).toMatchObject({ surveyedCritical: 2, surveyedCriticalVerified: 1 });
+  });
+});
+
+/** W129 (2026-12-13): a campus HOCO marked Unsafe before its MQI App survey counts as Without App. */
+describe('W129 HOCO-marked campuses count Without App', () => {
+  test('a Survey with App campus HOCO marked Unsafe leaves Pending for Assessed Without App, Unsafe', () => {
+    const p = parsePlan([row('1', 'E1', 'Alpha Campus', 'South', 'Survey with App'), row('8', 'E6', 'Theta Campus', 'South', 'Survey with App')]);
+    const app = [{ schoolId: '8', name: 'Theta Campus', region: 'South', area: '' }] as School[];
+    const ruling = { campusId: '8', name: 'Theta Campus', region: 'South', status: 'critical' as const, observed: 'none' as const, remark: 'r', by: 'V', at: '' };
+    const v = breakupView(campusBreakup(p, [], app, { '8': ruling }));
+    expect(v).toMatchObject({ scope: 2, assessed: 1, assessedWithout: 1, hocoWithout: 1, assessedWith: 0, pending: 1 });
+    expect(v.unsafe).toEqual({ without: 1, with: 0, total: 1 });
+    expect(v.failed).toEqual([]);
   });
 });

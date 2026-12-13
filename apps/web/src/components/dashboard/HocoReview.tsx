@@ -20,28 +20,39 @@ import { cacheSchools, getCachedSchools } from "@/lib/offline/db";
  * with "HOCO consultation" switched on (kept on this phone). Everyone sees HOCO's rulings.
  */
 const HOCO_KEY = "mqi-hoco-consultation";
+/** W130: a Verifier may switch the review tools off (on unless switched off on this phone). */
+const VERIFIER_KEY = "mqi-verifier-mode";
 
-export function useHocoMode(role: Role | undefined): { on: boolean; canSwitch: boolean; setOn: (v: boolean) => void } {
-  const [adminOn, setAdminOn] = useState(() => {
+export function useHocoMode(role: Role | undefined): { on: boolean; canSwitch: boolean; setOn: (v: boolean) => void; label: string } {
+  const verifier = role === "VERIFIER";
+  const key = verifier ? VERIFIER_KEY : HOCO_KEY;
+  const read = () => {
     try {
-      return localStorage.getItem(HOCO_KEY) === "1";
+      const v = localStorage.getItem(key);
+      return verifier ? v !== "0" : v === "1";
     } catch {
-      return false;
+      return verifier;
     }
-  });
+  };
+  const [stored, setStored] = useState(read);
+  const [forRole, setForRole] = useState(role);
+  if (forRole !== role) {
+    setForRole(role);
+    setStored(read());
+  }
   const setOn = (v: boolean) => {
-    setAdminOn(v);
+    setStored(v);
     try {
-      localStorage.setItem(HOCO_KEY, v ? "1" : "0");
+      localStorage.setItem(key, v ? "1" : "0");
     } catch {
       // storage blocked: on for this visit only
     }
   };
-  return { on: role === "VERIFIER" || (role === "ADMIN" && adminOn), canSwitch: role === "ADMIN", setOn };
+  return { on: (verifier || role === "ADMIN") && stored, canSwitch: verifier || role === "ADMIN", setOn, label: verifier ? "Verifier mode" : "HOCO consultation" };
 }
 
-/** Admins only: the HOCO consultation on/off button. */
-export function HocoSwitch({ on, setOn }: { on: boolean; setOn: (v: boolean) => void }) {
+/** Admins: the HOCO consultation on/off button; W130: Verifiers: the Verifier mode on/off button. */
+export function HocoSwitch({ on, setOn, label = "HOCO consultation" }: { on: boolean; setOn: (v: boolean) => void; label?: string }) {
   return (
     <button
       type="button"
@@ -54,7 +65,7 @@ export function HocoSwitch({ on, setOn }: { on: boolean; setOn: (v: boolean) => 
       <span className={`relative h-4 w-7 rounded-full ${on ? "bg-[#7F1D1D]" : "bg-border"}`}>
         <span className={`absolute top-0.5 h-3 w-3 rounded-full bg-white transition-all ${on ? "left-3.5" : "left-0.5"}`} />
       </span>
-      HOCO consultation {on ? "on" : "off"}
+      {label} {on ? "on" : "off"}
     </button>
   );
 }
@@ -349,8 +360,8 @@ export function RulingForm({
   );
 }
 
-type Source = "app" | "plan" | "exempt" | "none";
-interface Candidate {
+export type Source = "app" | "plan" | "exempt" | "none";
+export interface Candidate {
   campusId: string;
   name: string;
   region: string;
@@ -409,67 +420,51 @@ export function reviewCandidates(data: DashboardData): Candidate[] {
   return [...out.values()];
 }
 
-/** Campuses HOCO marked Unsafe before any survey: listed for everyone as "MQI App survey pending". */
-export function HocoMarkedNotSurveyed({ data, region }: { data: DashboardData; region: string }) {
-  const list = reviewCandidates(data).filter((c) => (c.source === "none" || c.source === "exempt") && effectiveLevel(c.observed, c.ruling) !== null && (!region || c.region === region));
-  if (!list.length) return null;
-  return (
-    <section data-testid="hoco-not-surveyed" className="mt-5">
-      <div className="mb-2">
-        <div className="text-xs font-semibold text-brand-deep uppercase tracking-wide">Marked Unsafe by HOCO · MQI App survey pending</div>
-        <div className="text-[11px] text-ink-faint">{list.length} campus{list.length === 1 ? "" : "es"}, counted Unsafe in the budget; the MQI score follows the survey</div>
-      </div>
-      {list.map((c) => (
-        <div key={c.campusId} className="flex items-center gap-2.5 border-b border-border py-2.5">
-          <div className="min-w-0 flex-1">
-            <div className="text-[13px] font-semibold leading-snug">{c.name}</div>
-            <div className="text-[11px] text-ink-faint">
-              {c.region} · Campus ID {c.campusId} · {c.source === "exempt" ? "Exempted · " : ""}MQI App survey pending
-            </div>
-            {c.ruling ? <RulingNote ruling={c.ruling} /> : null}
-          </div>
-          <StatusBadge observed={c.observed} ruling={c.ruling} />
-        </div>
-      ))}
-    </section>
-  );
-}
+/** W129: a campus without an App survey that everyone sees: HOCO marked it Unsafe (exempted or not surveyed). */
+export const hocoMarkedNoSurvey = (c: Candidate) => (c.source === "none" || c.source === "exempt") && effectiveLevel(c.observed, c.ruling) !== null;
 
 type TypeFilter = "all" | "critical" | "partial" | "unsafe" | "safe";
 type ReviewFilter = "all" | "pending" | "ruled" | "confirmed" | "downgraded" | "upgraded" | "added" | "none";
-const PAGE = 30;
+/** W129: HOCO's slicers, applied to the dashboard's one campus list. */
+export interface HocoFilters {
+  type: TypeFilter;
+  review: ReviewFilter;
+  source: "all" | Source;
+  consultant: string;
+}
+export const HOCO_FILTERS: HocoFilters = { type: "all", review: "pending", source: "all", consultant: "all" };
 
 const levelKey = (l: SafetyLevel): Exclude<TypeFilter, "all"> => l ?? "safe";
+const reviewOf = (c: Candidate): Exclude<ReviewFilter, "all" | "ruled"> => (c.ruling ? rulingKind(c.ruling) : pendingReview(c.observed, c.ruling) ? "pending" : "none");
 
-/** W123: the Verifier's review list with its own filters (Unsafe type, review status, source), and adding a campus not surveyed. */
-export function HocoReviewPanel({ data, region, onChanged }: { data: DashboardData; region: string; onChanged: () => void }) {
-  const [type, setType] = useState<TypeFilter>("all");
-  const [review, setReview] = useState<ReviewFilter>("pending");
-  const [source, setSource] = useState<"all" | Source>("all");
-  const [consultant, setConsultant] = useState<string>("all");
-  const [query, setQuery] = useState("");
-  const [open, setOpen] = useState<string | null>(null);
-  const [shown, setShown] = useState(PAGE);
-  const { consultants, assignments } = useConsultants();
-  const all = useMemo(() => reviewCandidates(data), [data]);
-  const inRegion = all.filter((c) => !region || c.region === region);
-  const pendingCount = inRegion.filter((c) => pendingReview(c.observed, c.ruling)).length;
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const reviewOf = (c: Candidate): Exclude<ReviewFilter, "all" | "ruled"> =>
-    c.ruling ? rulingKind(c.ruling) : pendingReview(c.observed, c.ruling) ? "pending" : "none";
-  const listed = inRegion
-    .filter((c) => type === "all" || levelKey(effectiveLevel(c.observed, c.ruling)) === type)
-    .filter((c) => review === "all" || (review === "ruled" ? Boolean(c.ruling) : reviewOf(c) === review))
-    .filter((c) => source === "all" || c.source === source)
-    .filter((c) => consultant === "all" || (consultant === "" ? !assignments[c.campusId] : assignments[c.campusId]?.consultant === consultant))
-    .filter((c) => !words.length || words.every((w) => `${c.name} ${c.campusId} ${c.region}`.toLowerCase().includes(w)))
-    .sort((a, b) => Number(pendingReview(b.observed, b.ruling)) - Number(pendingReview(a.observed, a.ruling)) || a.name.localeCompare(b.name));
-  const done = () => {
-    setOpen(null);
-    onChanged();
-  };
+export function hocoMatch(c: Candidate, f: HocoFilters, assignments: Record<string, ConsultantAssignment>): boolean {
+  return (
+    (f.type === "all" || levelKey(effectiveLevel(c.observed, c.ruling)) === f.type) &&
+    (f.review === "all" || (f.review === "ruled" ? Boolean(c.ruling) : reviewOf(c) === f.review)) &&
+    (f.source === "all" || c.source === f.source) &&
+    (f.consultant === "all" || (f.consultant === "" ? !assignments[c.campusId] : assignments[c.campusId]?.consultant === f.consultant))
+  );
+}
+
+/** W129: HOCO's tools above the campus list: the pending count, the slicers, and marking a campus not surveyed. */
+export function HocoTools({
+  candidates,
+  known,
+  filters,
+  setFilters,
+  onChanged,
+}: {
+  /** The campuses in the region shown. */
+  candidates: Candidate[];
+  known: ReadonlySet<string>;
+  filters: HocoFilters;
+  setFilters: (f: HocoFilters) => void;
+  onChanged: () => void;
+}) {
+  const { consultants } = useConsultants();
+  const pendingCount = candidates.filter((c) => pendingReview(c.observed, c.ruling)).length;
+  const set = (p: Partial<HocoFilters>) => setFilters({ ...filters, ...p });
   const select = "rounded-lg border border-border bg-white px-2 py-1.5 text-[12.5px] text-ink";
-
   return (
     <section data-testid="hoco-review" className="mt-5 rounded-xl border border-[#FDA29B] bg-[#FFFBFA] p-3">
       <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -478,15 +473,16 @@ export function HocoReviewPanel({ data, region, onChanged }: { data: DashboardDa
           {pendingCount} Critically Unsafe pending review
         </span>
       </div>
-      <div className="mb-2 flex flex-wrap gap-2" role="group" aria-label="HOCO review filters">
-        <select aria-label="Unsafe type" value={type} onChange={(e) => (setType(e.target.value as TypeFilter), setShown(PAGE))} className={select}>
+      <div className="mb-1.5 text-[11px] text-ink-faint">These filters apply to the campus list below, with the rating chips and the search.</div>
+      <div className="flex flex-wrap gap-2" role="group" aria-label="HOCO review filters">
+        <select aria-label="Unsafe type" value={filters.type} onChange={(e) => set({ type: e.target.value as TypeFilter })} className={select}>
           <option value="all">Every status</option>
           <option value="critical">Critically Unsafe</option>
           <option value="partial">Partially Unsafe</option>
           <option value="unsafe">Unsafe (level not recorded)</option>
           <option value="safe">Safe</option>
         </select>
-        <select aria-label="Review status" value={review} onChange={(e) => (setReview(e.target.value as ReviewFilter), setShown(PAGE))} className={select}>
+        <select aria-label="Review status" value={filters.review} onChange={(e) => set({ review: e.target.value as ReviewFilter })} className={select}>
           <option value="pending">Pending review</option>
           <option value="ruled">Ruled by HOCO (any)</option>
           <option value="confirmed">Confirmed by HOCO</option>
@@ -496,14 +492,14 @@ export function HocoReviewPanel({ data, region, onChanged }: { data: DashboardDa
           <option value="none">No review needed</option>
           <option value="all">Every review status</option>
         </select>
-        <select aria-label="Source" value={source} onChange={(e) => (setSource(e.target.value as "all" | Source), setShown(PAGE))} className={select}>
+        <select aria-label="Source" value={filters.source} onChange={(e) => set({ source: e.target.value as "all" | Source })} className={select}>
           <option value="all">Every source</option>
           <option value="app">App survey</option>
           <option value="plan">Done without App</option>
           <option value="exempt">Exempted, not surveyed</option>
           <option value="none">Not surveyed</option>
         </select>
-        <select aria-label="Consultant filter" value={consultant} onChange={(e) => (setConsultant(e.target.value), setShown(PAGE))} className={select}>
+        <select aria-label="Consultant filter" value={filters.consultant} onChange={(e) => set({ consultant: e.target.value })} className={select}>
           <option value="all">Every consultant</option>
           <option value="">No consultant assigned</option>
           {consultants.map((c) => (
@@ -512,50 +508,59 @@ export function HocoReviewPanel({ data, region, onChanged }: { data: DashboardDa
             </option>
           ))}
         </select>
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search campus or ID"
-          aria-label="Search review list"
-          className="min-w-[10rem] flex-1 rounded-lg border border-border bg-white px-2.5 py-1.5 text-[12.5px]"
-        />
       </div>
-      <div className="mb-1 text-[11px] text-ink-faint">{listed.length} shown</div>
-      {listed.length === 0 ? <p className="py-2 text-[12px] text-ink-faint">No campus matches these filters.</p> : null}
-      {listed.slice(0, shown).map((c) => (
-        <div key={c.campusId} data-testid="review-row" className="border-b border-border py-2">
-          <div className="flex items-start gap-2.5">
-            <div className="min-w-0 flex-1">
-              <div className="text-[13px] font-semibold leading-snug">{c.name}</div>
-              <div className="text-[11px] text-ink-faint">
-                {c.region} · {c.campusId} · {SOURCE_LABEL[c.source]} · observed {OBSERVED_LABEL[c.observed]}
-              </div>
-              {assignments[c.campusId] ? (
-                <div data-testid="row-consultant" className="text-[11px] text-ink-soft">
-                  Structural Consultant: <b>{assignments[c.campusId]?.consultant}</b>
-                </div>
-              ) : null}
-              {c.detail ? <div className={`text-[11px] ${c.ruling && rulingKind(c.ruling) === "downgraded" ? "text-ink-faint" : "text-band-poor font-semibold"}`}>{c.detail}</div> : null}
-              {c.ruling ? <RulingNote ruling={c.ruling} /> : pendingReview(c.observed) ? <PendingChip /> : null}
-            </div>
-            <div className="flex shrink-0 flex-col items-end gap-1">
-              <StatusBadge observed={c.observed} ruling={c.ruling} />
-              <button type="button" onClick={() => setOpen(open === c.campusId ? null : c.campusId)} className="text-[12px] font-semibold text-brand-deep underline">
-                {open === c.campusId ? "Close" : c.ruling ? "Change ruling" : "Review"}
-              </button>
-            </div>
-          </div>
-          {open === c.campusId ? <RulingForm campusId={c.campusId} name={c.name} observed={c.observed} ruling={c.ruling} onDone={done} onCancel={() => setOpen(null)} /> : null}
-        </div>
-      ))}
-      {listed.length > shown ? (
-        <button type="button" onClick={() => setShown((n) => n + PAGE)} className="mt-2 text-[12px] font-semibold text-brand-deep underline">
-          Show more ({listed.length - shown} more)
-        </button>
-      ) : null}
-      <AddCampus known={new Set(all.map((c) => c.campusId))} onChanged={onChanged} />
+      <AddCampus known={known} onChanged={onChanged} />
     </section>
+  );
+}
+
+/** W129: a campus in the list without an App survey (HOCO marked it; for HOCO also Done without App and exempted). */
+export function CandidateRow({ c, reviewMode, onRuled }: { c: Candidate; reviewMode: boolean; onRuled: () => void }) {
+  const [open, setOpen] = useState(false);
+  const { assignments } = useConsultants();
+  const surveyPending = (c.source === "none" || c.source === "exempt") && Boolean(c.ruling);
+  const muted = c.ruling ? rulingKind(c.ruling) === "downgraded" : false;
+  return (
+    <div data-testid="review-row" className="border-b border-border py-2.5">
+      <div className="flex items-start gap-2.5">
+        <div className="min-w-0 flex-1">
+          <div className="text-[13px] font-semibold leading-snug">{c.name}</div>
+          <div className="text-[11px] text-ink-faint">
+            {c.region} · Campus ID {c.campusId} · {SOURCE_LABEL[c.source]}
+            {surveyPending ? " · MQI App survey pending" : ""}
+            {reviewMode ? ` · observed ${OBSERVED_LABEL[c.observed]}` : ""}
+          </div>
+          {reviewMode && assignments[c.campusId] ? (
+            <div data-testid="row-consultant" className="text-[11px] text-ink-soft">
+              Structural Consultant: <b>{assignments[c.campusId]?.consultant}</b>
+            </div>
+          ) : null}
+          {c.detail && c.source === "plan" ? <div className={`text-[11px] ${muted ? "text-ink-faint" : "text-band-poor font-semibold"}`}>{c.detail}</div> : null}
+          {c.ruling ? <RulingNote ruling={c.ruling} /> : reviewMode && pendingReview(c.observed) ? <PendingChip /> : null}
+        </div>
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          <StatusBadge observed={c.observed} ruling={c.ruling} />
+          {reviewMode ? (
+            <button type="button" onClick={() => setOpen((o) => !o)} className="text-[12px] font-semibold text-brand-deep underline">
+              {open ? "Close" : c.ruling ? "Change ruling" : "Review"}
+            </button>
+          ) : null}
+        </div>
+      </div>
+      {reviewMode && open ? (
+        <RulingForm
+          campusId={c.campusId}
+          name={c.name}
+          observed={c.observed}
+          ruling={c.ruling}
+          onDone={() => {
+            setOpen(false);
+            onRuled();
+          }}
+          onCancel={() => setOpen(false)}
+        />
+      ) : null}
+    </div>
   );
 }
 

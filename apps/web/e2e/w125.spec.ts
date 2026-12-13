@@ -21,11 +21,12 @@ test('W125: a Verifier adds a new Structural Consultant, assigns them, reuses th
   await signIn(page, 'verifier@tcf.test');
   await page.getByRole('link', { name: 'View dashboard' }).click();
   const panel = page.getByTestId('hoco-review');
+  const list = page.getByTestId('campus-list');
   await expect(panel).toBeVisible({ timeout: 20_000 });
   await panel.getByLabel('Review status').selectOption('all');
 
   // First campus: add a new consultant straight from the review.
-  const first = panel.getByTestId('review-row').first();
+  const first = list.getByTestId('review-row').first();
   const firstName = (await first.locator('.font-semibold').first().textContent())!.trim();
   await first.getByRole('button', { name: /Review|Change ruling/ }).click();
   const step = first.getByTestId('consultant-step');
@@ -39,7 +40,7 @@ test('W125: a Verifier adds a new Structural Consultant, assigns them, reuses th
   await expect(step.getByTestId('consultant-assigned')).toContainText(consultant, { timeout: 20_000 });
 
   // Second campus: the new consultant is already in the dropdown.
-  const second = panel.getByTestId('review-row').nth(1);
+  const second = list.getByTestId('review-row').nth(1);
   await second.getByRole('button', { name: /Review|Change ruling/ }).click();
   const step2 = second.getByTestId('consultant-step');
   await step2.getByLabel('Structural Consultant').selectOption(consultant);
@@ -49,17 +50,18 @@ test('W125: a Verifier adds a new Structural Consultant, assigns them, reuses th
 
   // The list filters by consultant.
   await panel.getByLabel('Consultant filter').selectOption(consultant);
-  await expect(panel.getByTestId('review-row')).toHaveCount(2, { timeout: 20_000 });
-  await expect(panel.getByTestId('row-consultant').first()).toContainText(consultant);
+  await expect(list.getByTestId('review-row')).toHaveCount(2, { timeout: 20_000 });
+  await expect(list.getByTestId('row-consultant').first()).toContainText(consultant);
 
   // Clean up: remove both assignments (the consultant stays in the list).
   for (let i = 0; i < 2; i++) {
-    const row = panel.getByTestId('review-row').first();
-    await row.getByRole('button', { name: /Review|Change ruling/ }).click();
+    const row = list.getByTestId('review-row').first();
+    // W129: a row keeps its form open in the one list; open it only when it is closed.
+    if (!(await row.getByTestId('consultant-step').isVisible())) await row.getByRole('button', { name: /Review|Change ruling/ }).click();
     await row.getByTestId('consultant-step').getByRole('button', { name: 'Remove' }).click();
-    await expect(panel.getByTestId('review-row')).toHaveCount(1 - i, { timeout: 20_000 });
+    await expect(list.getByTestId('review-row')).toHaveCount(1 - i, { timeout: 20_000 });
   }
   await panel.getByLabel('Consultant filter').selectOption('');
-  await panel.getByLabel('Search review list').fill(firstName);
-  await expect(panel.getByTestId('review-row').first()).not.toContainText(consultant);
+  await page.getByLabel('Search campuses').fill(firstName);
+  await expect(list.getByTestId('review-row').first()).not.toContainText(consultant);
 });

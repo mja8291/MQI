@@ -282,6 +282,8 @@ export interface BreakupView {
   scope: number;
   assessed: number;
   assessedWithout: number;
+  /** W129: of those, marked Unsafe by HOCO with the MQI App survey pending. */
+  hocoWithout: number;
   assessedWith: number;
   pending: number;
   pendingVisits: number;
@@ -291,12 +293,18 @@ export interface BreakupView {
 }
 
 export function breakupView(b: CampusBreakupCore): BreakupView {
-  const exempted = b.pssp.campuses + b.last5.campuses;
-  const scope = b.doneWithoutApp.campuses + b.withApp.campuses;
-  const assessed = b.doneWithoutApp.campuses + b.withApp.surveyed;
-  const pending = b.withApp.remaining;
+  // W129: a campus HOCO marked Unsafe before any MQI App survey has its result: it counts as Assessed
+  // Without App (Unsafe), not Pending; an exempted one moves from Exempted into the scope the same way.
+  const hocoPlan = b.withApp.hocoUnsafeNotSurveyed ?? 0;
+  const hocoExempt = b.exemptReview?.hocoUnsafeNotSurveyed ?? 0;
+  const hoco = hocoPlan + hocoExempt;
+  const exempted = b.pssp.campuses + b.last5.campuses - hocoExempt;
+  const scope = b.doneWithoutApp.campuses + b.withApp.campuses + hocoExempt;
+  const assessedWithout = b.doneWithoutApp.campuses + hoco;
+  const assessed = assessedWithout + b.withApp.surveyed;
+  const pending = b.withApp.remaining - hocoPlan;
   const safe = { without: b.doneWithoutApp.safe, with: b.withApp.surveyedSafe, total: b.doneWithoutApp.safe + b.withApp.surveyedSafe };
-  const unsafe = { without: b.doneWithoutApp.unsafe, with: b.withApp.surveyedUnsafe, total: b.doneWithoutApp.unsafe + b.withApp.surveyedUnsafe };
+  const unsafe = { without: b.doneWithoutApp.unsafe + hoco, with: b.withApp.surveyedUnsafe, total: b.doneWithoutApp.unsafe + hoco + b.withApp.surveyedUnsafe };
   const failed: string[] = [];
   if (exempted + scope !== b.total.campuses) failed.push('Exempted + In scope ≠ Total');
   if (assessed + pending !== scope) failed.push('Assessed + Pending ≠ In scope');
@@ -308,7 +316,8 @@ export function breakupView(b: CampusBreakupCore): BreakupView {
     exemptedEco: b.pssp.eCompounds + b.last5.eCompounds,
     scope,
     assessed,
-    assessedWithout: b.doneWithoutApp.campuses,
+    assessedWithout,
+    hocoWithout: hoco,
     assessedWith: b.withApp.surveyed,
     pending,
     pendingVisits: b.withApp.eCompounds - b.withApp.eCompoundsVisited,

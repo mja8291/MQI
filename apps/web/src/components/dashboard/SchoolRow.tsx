@@ -3,7 +3,8 @@ import { useState } from "react";
 import { BAND_COLOR } from "@/lib/scoring";
 import { observedFromItems, pendingReview, ratingBand, rulingKind, unsafeLevel } from "@mqi/shared";
 import type { SafetyRuling } from "@mqi/shared";
-import { PendingChip, RulingForm, RulingNote, StatusBadge } from "./HocoReview";
+import { PendingChip, RulingForm, RulingNote, StatusBadge, useConsultants } from "./HocoReview";
+import { UnsafePhotos } from "./UnsafePhotos";
 import type { CapturedSchool } from "@/lib/data/mock-dashboard";
 import { downloadSurveyExcel, downloadSurveyMinorPdf, downloadSurveyPdf, reportJobKey } from "@/lib/export/submitted";
 import { isRunning, useJobRunning } from "@/lib/export/jobs";
@@ -152,7 +153,19 @@ const when = (iso: string) =>
       })
     : "—";
 
-export function SchoolRow({ school, reviewMode, onRuled }: { school: CapturedSchool; /** W123: Verifier, or Admin with HOCO consultation on. */ reviewMode?: boolean; onRuled?: () => void }) {
+export function SchoolRow({
+  school,
+  reviewMode,
+  photos,
+  onRuled,
+}: {
+  school: CapturedSchool;
+  /** W123: Verifier, or Admin with HOCO consultation on. */ reviewMode?: boolean;
+  /** W129: HOCO and Admins see the photos of the Unsafe items. */ photos?: boolean;
+  onRuled?: () => void;
+}) {
+  const { assignments } = useConsultants();
+  const consultant = assignments[school.schoolId]?.consultant;
   // W53: a campus surveyed more than once lists every survey, not only the latest.
   const [open, setOpen] = useState(false);
   const [details, setDetails] = useState(false);
@@ -162,7 +175,7 @@ export function SchoolRow({ school, reviewMode, onRuled }: { school: CapturedSch
   const pending = pendingReview(observed, ruling);
   const others = school.earlier ?? [];
   return (
-    <div className="border-b border-border">
+    <div data-testid="review-row" className="border-b border-border">
       <div className="flex items-center gap-2.5 py-2.5">
         <div className="flex-1 min-w-0">
           {/* W68: on a phone, tapping the campus shows its Major/Minor scores. */}
@@ -192,11 +205,17 @@ export function SchoolRow({ school, reviewMode, onRuled }: { school: CapturedSch
           <MajorMinor major={school.major} minor={school.minor} open={details} />
           <UnsafeReasons items={school.unsafeItems} muted={ruling ? rulingKind(ruling) === "downgraded" : false} />
           {ruling ? <RulingNote ruling={ruling} /> : null}
+          {reviewMode && consultant ? (
+            <div data-testid="row-consultant" className="text-[11px] text-ink-soft">
+              Structural Consultant: <b>{consultant}</b>
+            </div>
+          ) : null}
+          {photos && school.surveyId && school.unsafeItems?.length ? <UnsafePhotos surveyId={school.surveyId} name={school.name} /> : null}
           {reviewMode ? (
             <div className="mt-0.5 flex flex-wrap items-center gap-2">
               {pending ? <PendingChip /> : null}
               <button type="button" onClick={() => setReviewing((v) => !v)} className="text-[11.5px] font-semibold text-brand-deep underline">
-                {reviewing ? "Close review" : ruling ? "Change HOCO ruling" : "HOCO review"}
+                {reviewing ? "Close" : ruling ? "Change ruling" : "Review"}
               </button>
             </div>
           ) : null}

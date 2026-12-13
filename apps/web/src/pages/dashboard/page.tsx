@@ -19,7 +19,9 @@ import { getMeta, setMeta } from "@/lib/offline/db";
 import { ALL_RESPONSES_JOB, downloadAllResponses } from "@/lib/export/submitted";
 import { useJobRunning } from "@/lib/export/jobs";
 import { useAuth } from "@/lib/auth/client";
-import { ConsultantsProvider, HocoMarkedNotSurveyed, HocoReviewPanel, HocoSwitch, useHocoMode } from "@/components/dashboard/HocoReview";
+import { CandidateRow, ConsultantsProvider, HOCO_FILTERS, HocoSwitch, HocoTools, hocoMarkedNoSurvey, hocoMatch, reviewCandidates, useHocoMode } from "@/components/dashboard/HocoReview";
+import type { Candidate, HocoFilters } from "@/components/dashboard/HocoReview";
+import { pendingReview } from "@mqi/shared";
 
 const FILTERS: ("All" | RatingBand)[] = ["All", "Excellent", "Good", "Average", "Poor"];
 const BANDS: RatingBand[] = ["Excellent", "Good", "Average", "Poor"];
@@ -49,6 +51,8 @@ export default function DashboardPage() {
   // W123: HOCO review tools for a Verifier, and for an Admin with HOCO consultation switched on.
   const { user } = useAuth();
   const hoco = useHocoMode(user?.role);
+  // W129: HOCO's slicers apply to the one campus list.
+  const [hocoFilters, setHocoFilters] = useState<HocoFilters>(HOCO_FILTERS);
 
   const load = useCallback(() => {
     api<DashboardData>("dashboard.get")
@@ -90,6 +94,30 @@ export default function DashboardPage() {
   const matches = (s: (typeof inRegion)[number]) =>
     !words.length || words.every((w) => [s.name, s.schoolId, s.area, s.region, s.submittedBy ?? ""].join(" ").toLowerCase().includes(w));
   const listed = inRegion.filter((s) => (filter === "All" || s.band === filter) && matches(s));
+  // W129: one campus list for everyone: the App surveys, then the campuses HOCO marked Unsafe with the
+  // MQI App survey pending (no score, so only under "All"). HOCO also gets the Done without App and
+  // exempted campuses to review, and its slicers apply to the whole list.
+  const candidates = useMemo(() => (data ? reviewCandidates(data) : []), [data]);
+  const candidateOf = useMemo(() => new Map(candidates.map((c) => [c.campusId, c])), [candidates]);
+  const regionCandidates = candidates.filter((c) => !region || c.region === region);
+  const others = regionCandidates.filter(
+    (c) => c.source !== "app" && (hoco.on || hocoMarkedNoSurvey(c)) && filter === "All" && (!words.length || words.every((w) => `${c.name} ${c.campusId} ${c.region}`.toLowerCase().includes(w))),
+  );
+  type Entry = { school?: (typeof inRegion)[number]; c: Candidate };
+  let entries: Entry[] = [
+    ...listed.map((s) => ({ school: s, c: candidateOf.get(s.schoolId) ?? { campusId: s.schoolId, name: s.name, region: s.region, source: "app" as const, observed: "none" as const, detail: "" } })),
+    ...others.map((c) => ({ c })),
+  ];
+  if (hoco.on) {
+    const assignments = data?.assignments ?? {};
+    entries = entries
+      .filter((e) => hocoMatch(e.c, hocoFilters, assignments))
+      .map((e, i) => ({ e, i }))
+      .sort((a, b) => Number(pendingReview(b.e.c.observed, b.e.c.ruling)) - Number(pendingReview(a.e.c.observed, a.e.c.ruling)) || a.i - b.i)
+      .map(({ e }) => e);
+  }
+  const shownOthers = entries.filter((e) => !e.school).length;
+  const canSeePhotos = user?.role === "VERIFIER" || user?.role === "ADMIN";
   const outside = core?.surveyedOutsidePlan ?? 0;
   // W68: average Major (Engineering) and Minor (school-maintained, *) scores of the surveys shown.
   const avgOf = (xs: (number | null)[]) => {
@@ -137,7 +165,7 @@ export default function DashboardPage() {
                 ? `Report of ${new Date(data.generatedAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}`
                 : "Report"}
             </span>
-            {hoco.canSwitch ? <HocoSwitch on={hoco.on} setOn={hoco.setOn} /> : null}
+            {hoco.canSwitch ? <HocoSwitch on={hoco.on} setOn={hoco.setOn} label={hoco.label} /> : null}
             <label className="flex items-center gap-1.5 text-[12px] text-ink-soft">
               Region
               <select
@@ -218,10 +246,13 @@ export default function DashboardPage() {
           )}
 
           <ConsultantsProvider data={data} onChanged={load}>
-          {hoco.on ? <HocoReviewPanel data={data} region={region} onChanged={load} /> : null}
-          <HocoMarkedNotSurveyed data={data} region={region} />
+          {hoco.on ? <HocoTools candidates={regionCandidates} known={new Set(candidates.map((c) => c.campusId))} filters={hocoFilters} setFilters={setHocoFilters} onChanged={load} /> : null}
 
-          <Heading sub={`${fmt(listed.length)} shown`}>Schools captured</Heading>
+          <Heading
+            sub={`${fmt(entries.length)} shown${shownOthers ? ` · ${fmt(entries.length - shownOthers)} surveyed with the App · ${fmt(shownOthers)} without an App survey` : ""}`}
+          >
+            Campuses
+          </Heading>
           <input
             type="search"
             value={query}
@@ -230,11 +261,19 @@ export default function DashboardPage() {
             aria-label="Search campuses"
             className="w-full mb-2 rounded-lg border border-border bg-white px-3 py-2.5 text-[14px] text-ink"
           />
-          {listed.length === 0 ? (
-            <p className="text-xs text-ink-faint py-3">{query.trim() ? `No campus matches "${query.trim()}".` : "No schools match this filter."}</p>
-          ) : (
-            listed.map((s) => <SchoolRow key={s.schoolId} school={s} reviewMode={hoco.on} onRuled={load} />)
-          )}
+          <div data-testid="campus-list">
+            {entries.length === 0 ? (
+              <p className="text-xs text-ink-faint py-3">{query.trim() ? `No campus matches "${query.trim()}".` : "No campus matches these filters."}</p>
+            ) : (
+              entries.map((e) =>
+                e.school ? (
+                  <SchoolRow key={e.school.schoolId} school={e.school} reviewMode={hoco.on} photos={canSeePhotos} onRuled={load} />
+                ) : (
+                  <CandidateRow key={e.c.campusId} c={e.c} reviewMode={hoco.on} onRuled={load} />
+                ),
+              )
+            )}
+          </div>
           </ConsultantsProvider>
           <div className="h-6" />
         </>

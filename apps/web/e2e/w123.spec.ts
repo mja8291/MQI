@@ -27,10 +27,18 @@ test('W123: a Verifier rules out an Unsafe campus and marks a campus not surveye
   await page.getByRole('link', { name: 'View dashboard' }).click();
 
   const panel = page.getByTestId('hoco-review');
+  const list = page.getByTestId('campus-list');
   await expect(panel).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByTestId('hoco-switch')).toHaveCount(0); // a Verifier has the tools always
+  // W130: a Verifier has the tools on, and may switch Verifier mode off (and back on).
+  const vsw = page.getByTestId('hoco-switch');
+  await expect(vsw).toHaveText(/Verifier mode on/);
+  await vsw.click();
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByTestId('campus-list').getByRole('button', { name: 'Review' })).toHaveCount(0);
+  await vsw.click();
+  await expect(panel).toBeVisible();
   await expect(panel.getByTestId('pending-count')).toContainText(/[1-9]\d* Critically Unsafe pending review/);
-  const row = panel.getByTestId('review-row').filter({ hasText: 'Fazalillahi Campus-I' });
+  const row = list.getByTestId('review-row').filter({ hasText: 'Fazalillahi Campus-I' });
   await expect(row).toContainText('Done without App');
   await expect(row.getByTestId('pending-review')).toBeVisible();
 
@@ -41,10 +49,10 @@ test('W123: a Verifier rules out an Unsafe campus and marks a campus not surveye
   await expect(row.getByRole('alert')).toContainText("Write HOCO's remark");
   await row.getByLabel('HOCO remark').fill('Structural engineer checked the slab: no risk');
   await row.getByRole('button', { name: 'Save ruling' }).click();
-  await expect(panel.getByTestId('review-row').filter({ hasText: 'Fazalillahi Campus-I' })).toHaveCount(0, { timeout: 20_000 }); // no longer pending
+  await expect(list.getByTestId('review-row').filter({ hasText: 'Fazalillahi Campus-I' })).toHaveCount(0, { timeout: 20_000 }); // no longer pending
 
   await panel.getByLabel('Review status').selectOption('downgraded');
-  const ruled = panel.getByTestId('review-row').filter({ hasText: 'Fazalillahi Campus-I' });
+  const ruled = list.getByTestId('review-row').filter({ hasText: 'Fazalillahi Campus-I' });
   await expect(ruled.getByTestId('ruling-note')).toContainText('Ruled out by HOCO: Structural engineer checked the slab');
   await expect(ruled.getByTestId('safety-badge')).toHaveText('Safe · HOCO');
   await expect(ruled).toContainText('Checked before the App: Unsafe'); // the observation stays on record
@@ -54,16 +62,15 @@ test('W123: a Verifier rules out an Unsafe campus and marks a campus not surveye
   await panel.getByRole('button', { name: 'Mark Unsafe' }).click();
   await panel.getByLabel('HOCO remark').fill('Roof slab cracked, reported by the Area Manager');
   await panel.getByRole('button', { name: 'Save ruling' }).click();
-  const notSurveyed = page.getByTestId('hoco-not-surveyed');
-  await expect(notSurveyed).toContainText('GGPS Test Added', { timeout: 20_000 });
-  await expect(notSurveyed).toContainText('MQI App survey pending');
   await panel.getByLabel('Review status').selectOption('added');
-  await expect(panel.getByTestId('review-row').filter({ hasText: 'GGPS Test Added' }).getByTestId('safety-badge')).toHaveText('Critically Unsafe · HOCO');
+  // W129: in the one campus list, with HOCO's filters.
+  await expect(list.getByTestId('review-row').filter({ hasText: 'GGPS Test Added' })).toContainText('MQI App survey pending', { timeout: 20_000 });
+  await expect(list.getByTestId('review-row').filter({ hasText: 'GGPS Test Added' }).getByTestId('safety-badge')).toHaveText('Critically Unsafe · HOCO');
   // W128: the dashboard totals every campus HOCO verified Critically Unsafe, surveyed with the App or not.
   await expect(page.getByTestId('hoco-verified-total')).toContainText('1 Critically Unsafe verified by HOCO in all', { timeout: 20_000 });
   await expect(page.getByTestId('hoco-verified-total')).toContainText('1 not yet surveyed with the App');
   await panel.getByLabel('Unsafe type').selectOption('safe');
-  await expect(panel.getByTestId('review-row')).toHaveCount(0);
+  await expect(list.getByTestId('review-row')).toHaveCount(0);
   await panel.getByLabel('Unsafe type').selectOption('all');
 
 });
@@ -71,7 +78,9 @@ test('W123: a Verifier rules out an Unsafe campus and marks a campus not surveye
 test('W123: a Reviewer sees the rulings but no tools', async ({ page }) => {
   await signIn(page, 'reviewer@tcf.test');
   await page.getByRole('link', { name: 'View dashboard' }).click();
-  await expect(page.getByTestId('hoco-not-surveyed')).toContainText('GGPS Test Added', { timeout: 20_000 });
+  // W129: everyone sees the campuses HOCO marked in the one campus list.
+  await expect(page.getByTestId('campus-list').getByTestId('review-row').filter({ hasText: 'GGPS Test Added' })).toContainText('MQI App survey pending', { timeout: 20_000 });
+  await expect(page.getByTestId('campus-list').getByRole('button', { name: 'Review' })).toHaveCount(0);
   await expect(page.getByTestId('hoco-review')).toHaveCount(0);
   await expect(page.getByTestId('hoco-switch')).toHaveCount(0);
 
@@ -79,6 +88,7 @@ test('W123: a Reviewer sees the rulings but no tools', async ({ page }) => {
 
 test('W123: an Admin gets the tools with HOCO consultation on, and withdraws the rulings', async ({ page }) => {
   const panel = page.getByTestId('hoco-review');
+  const list = page.getByTestId('campus-list');
   await signIn(page, 'admin@tcf.test');
   await page.getByRole('link', { name: 'View dashboard' }).click();
   const sw = page.getByTestId('hoco-switch');
@@ -88,12 +98,12 @@ test('W123: an Admin gets the tools with HOCO consultation on, and withdraws the
   await expect(panel).toBeVisible();
   await panel.getByLabel('Review status').selectOption('ruled');
   for (const name of ['Fazalillahi Campus-I', 'GGPS Test Added']) {
-    const r = panel.getByTestId('review-row').filter({ hasText: name });
+    const r = list.getByTestId('review-row').filter({ hasText: name });
     await r.getByRole('button', { name: 'Change ruling' }).click();
     await r.getByRole('button', { name: 'Withdraw ruling' }).click();
-    await expect(panel.getByTestId('review-row').filter({ hasText: name })).toHaveCount(0, { timeout: 20_000 });
+    await expect(list.getByTestId('review-row').filter({ hasText: name })).toHaveCount(0, { timeout: 20_000 });
   }
-  await expect(page.getByTestId('hoco-not-surveyed')).toHaveCount(0);
   await sw.click();
+  await expect(page.getByTestId('campus-list')).not.toContainText('GGPS Test Added');
   await expect(panel).toHaveCount(0);
 });
