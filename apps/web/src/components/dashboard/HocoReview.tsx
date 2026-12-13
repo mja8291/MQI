@@ -106,19 +106,17 @@ export function ConsultantStep({ campusId }: { campusId: string }) {
   const current = assignments[campusId];
   const [choice, setChoice] = useState<string>(current?.consultant ?? (consultants.length ? "" : NEW_CONSULTANT));
   const [name, setName] = useState("");
-  const [contact, setContact] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const adding = choice === NEW_CONSULTANT;
-  const send = (consultant: string, withContact = "") => {
+  const send = (consultant: string) => {
     setBusy(true);
     setError("");
-    api<SafetyAssignResult>("safety.assign", { campusId, consultant, contact: withContact })
+    api<SafetyAssignResult>("safety.assign", { campusId, consultant })
       .then((r) => {
         assigned(campusId, r);
         setChoice(r.assignment?.consultant ?? (r.consultants.length ? "" : NEW_CONSULTANT));
         setName("");
-        setContact("");
       })
       .catch((e: unknown) => setError(e instanceof Error ? e.message : "Couldn't save right now. Check the connection."))
       .finally(() => setBusy(false));
@@ -126,7 +124,7 @@ export function ConsultantStep({ campusId }: { campusId: string }) {
   const assign = () => {
     if (adding) {
       if (name.trim().length < 3) return setError("Write the consultant's full name.");
-      return send(name.trim(), contact.trim());
+      return send(name.trim());
     }
     if (!choice) return setError("Pick a consultant, or add a new one.");
     send(choice);
@@ -154,7 +152,6 @@ export function ConsultantStep({ campusId }: { campusId: string }) {
           {consultants.map((c) => (
             <option key={c.name} value={c.name}>
               {c.name}
-              {c.contact ? ` · ${c.contact}` : ""}
             </option>
           ))}
           <option value={NEW_CONSULTANT}>+ Add a new consultant</option>
@@ -178,14 +175,6 @@ export function ConsultantStep({ campusId }: { campusId: string }) {
             onChange={(e) => setName(e.target.value)}
             maxLength={120}
             placeholder="Consultant or firm name"
-            className="min-w-[10rem] flex-1 rounded-lg border border-border bg-white px-2.5 py-1.5 text-[12.5px]"
-          />
-          <input
-            aria-label="New consultant contact"
-            value={contact}
-            onChange={(e) => setContact(e.target.value)}
-            maxLength={120}
-            placeholder="Phone or email (optional)"
             className="min-w-[10rem] flex-1 rounded-lg border border-border bg-white px-2.5 py-1.5 text-[12.5px]"
           />
           <button type="button" disabled={busy} onClick={assign} className="rounded-lg bg-brand px-3 py-1.5 text-[12.5px] font-semibold text-white disabled:opacity-50">

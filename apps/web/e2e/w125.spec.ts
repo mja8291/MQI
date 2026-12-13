@@ -35,7 +35,6 @@ test('W125: a Verifier adds a new Structural Consultant, assigns them, reuses th
   await step.getByRole('button', { name: 'Add and assign' }).click();
   await expect(step.getByRole('alert')).toContainText("consultant's full name");
   await step.getByLabel('New consultant name').fill(consultant);
-  await step.getByLabel('New consultant contact').fill('0300-1234567');
   await step.getByRole('button', { name: 'Add and assign' }).click();
   await expect(step.getByTestId('consultant-assigned')).toContainText(consultant, { timeout: 20_000 });
 
