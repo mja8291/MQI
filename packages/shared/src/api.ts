@@ -78,6 +78,8 @@ export interface SessionUser {
   name: string;
   email: string;
   role: Role;
+  /** W133: Regional / Zonal Operations: the region or zone the account covers. */
+  scope?: string;
 }
 
 export interface WhoAmI {
@@ -466,6 +468,8 @@ export interface AdminUser {
   name: string;
   email: string;
   role: Role;
+  /** W133: the region (Regional Operations) or zone (Zonal Operations). */
+  scope?: string;
   status: UserStatus;
   createdAt: string;
   approvedAt: string;
@@ -495,7 +499,7 @@ export interface SafetyAssignResult {
   consultants: StructuralConsultant[];
 }
 
-export const approvePayload = z.object({ userId: z.string().max(64), role: z.enum(ROLES) });
+export const approvePayload = z.object({ userId: z.string().max(64), role: z.enum(ROLES), scope: z.string().trim().max(80).optional() });
 export interface IssuePasswordResult {
   temporaryPassword: string;
 }
@@ -504,6 +508,7 @@ export const createUserPayload = z.object({
   name: z.string().trim().min(2, 'Enter the full name.').max(120),
   email,
   role: z.enum(ROLES),
+  scope: z.string().trim().max(80).optional(),
 });
 export interface CreateUserResult {
   user: AdminUser;
@@ -567,6 +572,14 @@ export const ACTIONS = [
   'budget.scenario.save',
   'budget.scenario.delete',
   'budget.zones.save',
+  // W133: the Operations review of the R&M shortlist.
+  'ops.send',
+  'ops.close',
+  'ops.list',
+  'ops.get',
+  'ops.swap',
+  'ops.withdraw',
+  'ops.region',
   // W123: a Verifier (HOCO), or an Admin, rules on a campus's Unsafe status.
   'safety.rule',
   // W125: HOCO assigns a Structural Consultant (and adds one to the list).

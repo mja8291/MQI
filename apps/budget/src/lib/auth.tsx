@@ -15,6 +15,9 @@ interface Auth {
 
 const Ctx = createContext<Auth | null>(null);
 
+/** W133: Zonal and Regional Operations get in too, to the shortlist review only. */
+const siteAccess = (role: SessionUser['role']) => can(role, 'budget') || can(role, 'opsReview');
+
 /** Same accounts as the survey app. Only Cost Managers and Admins get past the sign-in. */
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<Status>(getSession() ? 'loading' : 'signedOut');
@@ -24,7 +27,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSession(w.sessionToken, remember);
     setCachedUser(w);
     setUser(w.user);
-    setStatus(w.mustChangePassword ? 'mustChange' : can(w.user.role, 'budget') ? 'signedIn' : 'noAccess');
+    setStatus(w.mustChangePassword ? 'mustChange' : siteAccess(w.user.role) ? 'signedIn' : 'noAccess');
   }, []);
 
   useEffect(() => {
@@ -36,7 +39,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const cached = getCachedUser<WhoAmI>();
         if (e instanceof ApiCallError && e.code === 'NETWORK' && cached) {
           setUser(cached.user);
-          setStatus(cached.mustChangePassword ? 'mustChange' : can(cached.user.role, 'budget') ? 'signedIn' : 'noAccess');
+          setStatus(cached.mustChangePassword ? 'mustChange' : siteAccess(cached.user.role) ? 'signedIn' : 'noAccess');
           return;
         }
         setSession(null);

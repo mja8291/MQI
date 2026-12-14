@@ -12,6 +12,8 @@ import { CyclePage } from './pages/Cycle';
 import { ScenarioPage } from './pages/Scenario';
 import { CategoryPage } from './pages/Category';
 import { ComparePage } from './pages/Compare';
+import { OpsReviewList, OpsReviewPage } from './pages/Ops';
+import { can } from '@mqi/shared';
 
 function Shell({ children }: { children: ReactNode }) {
   const { user, signOut } = useAuth();
@@ -28,6 +30,7 @@ function Shell({ children }: { children: ReactNode }) {
           {user ? (
             <span className="text-[12.5px] text-white/80">
               {user.name} · {ROLE_LABEL[user.role]}
+              {user.scope ? ` · ${user.scope}` : ''}
             </span>
           ) : null}
           {user ? (
@@ -64,7 +67,7 @@ function SignIn() {
   return (
     <form onSubmit={submit} className="card mx-auto mt-10 max-w-sm p-6 space-y-3">
       <h1 className="text-lg font-semibold text-brand-deep">Sign in</h1>
-      <p className="text-[13px] text-ink-soft">Use your MQI account. The budget is open to Cost Managers and Administrators.</p>
+      <p className="text-[13px] text-ink-soft">Use your MQI account. The budget is open to Cost Managers and Administrators; the shortlist review to Zonal and Regional Operations.</p>
       <label className="block text-[13px]">
         Email
         <input className="cell mt-1 w-full" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
@@ -121,6 +124,15 @@ function Gate() {
         </div>
       </div>
     );
+  // W133: Operations see the shortlist review only (no budget data is loaded for them).
+  if (user && !can(user.role, 'budget'))
+    return (
+      <Routes>
+        <Route path="/" element={<OpsReviewList title={`Shortlist reviews${user.scope ? ` · ${user.scope}` : ''}`} />} />
+        <Route path="/ops/:reviewId" element={<OpsReviewPage />} />
+        <Route path="*" element={<p>Page not found. <Link to="/" className="underline">Home</Link></p>} />
+      </Routes>
+    );
   return (
     <DataProvider>
       <Routes>
@@ -129,6 +141,7 @@ function Gate() {
         <Route path="/cycle/:cycleId/compare" element={<ComparePage />} />
         <Route path="/scenario/:scenarioId" element={<ScenarioPage />} />
         <Route path="/scenario/:scenarioId/category/:categoryId" element={<CategoryPage />} />
+        <Route path="/ops/:reviewId" element={<OpsReviewPage />} />
         <Route path="*" element={<p>Page not found. <Link to="/" className="underline">Home</Link></p>} />
       </Routes>
     </DataProvider>

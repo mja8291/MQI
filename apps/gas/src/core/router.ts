@@ -3,6 +3,7 @@ import { API_VERSION, MIN_CLIENT_API_VERSION, PUBLIC_ACTIONS, RUBRIC_VERSION, ca
 import type { ActionName, ApiResponse, Permission } from '@mqi/shared';
 import * as auth from './auth';
 import * as budget from './budget';
+import * as ops from './ops';
 import { Ctx } from './context';
 import { AppError, fail } from './errors';
 import * as files from './files';
@@ -67,6 +68,14 @@ const ROUTES: Record<ActionName, Route> = {
   'safety.rule': { handler: safety.rule, permission: 'safetyReview' },
   'safety.assign': { handler: safety.assign, permission: 'safetyReview' },
   'budget.zones.save': { handler: (c, p) => withLock(c, () => budget.saveZones(c, p)), permission: 'budget' },
+  // W133: the Operations review of the shortlist (the budget sheet is read under the lock: its first use creates the tabs).
+  'ops.send': { handler: (c, p) => withLock(c, () => ops.send(c, p)), permission: 'budget' },
+  'ops.close': { handler: (c, p) => withLock(c, () => ops.close(c, p)), permission: 'budget' },
+  'ops.list': { handler: (c) => withLock(c, () => ops.list(c)), permission: 'opsReview' },
+  'ops.get': { handler: (c, p) => withLock(c, () => ops.get(c, p)), permission: 'opsReview' },
+  'ops.swap': { handler: (c, p) => withLock(c, () => ops.swap(c, p)), permission: 'opsReview' },
+  'ops.withdraw': { handler: (c, p) => withLock(c, () => ops.withdraw(c, p)), permission: 'opsReview' },
+  'ops.region': { handler: (c, p) => withLock(c, () => ops.region(c, p)), permission: 'opsReview' },
   // W107: the Minor defects page, open without sign-in (PUBLIC_ACTIONS).
   'public.minorDefects': { handler: (c) => reads.minorDefectsPublic(c) },
   'public.photo': { handler: reads.publicPhoto },

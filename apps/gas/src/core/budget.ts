@@ -35,8 +35,20 @@ export const BUDGET_TABS = {
   ],
   IMPORTS: ['Imports', ['at', 'by', 'source', 'campuses', 'noECompound']],
   ZONES: ['Region Zones', ['region', 'zone']],
+  // W133: the Operations review.
+  OPS_REVIEWS: ['Ops Reviews', ['id', 'scenarioId', 'scenarioName', 'cycleId', 'cycleName', 'note', 'sentBy', 'sentAt', 'status']],
+  OPS_UNITS: ['Ops Units', ['reviewId', 'campusId', 'name', 'region', 'area', 'eCompoundNo', 'band', 'score', 'unsafe', 'role', 'categoryId', 'categoryName', 'hostId']],
+  OPS_REGIONS: ['Ops Regions', ['key', 'reviewId', 'region', 'zone', 'state', 'note', 'by', 'at']],
+  OPS_SWAPS: [
+    'Ops Swaps',
+    ['id', 'reviewId', 'region', 'categoryId', 'categoryName', 'outId', 'outName', 'outSiblings', 'inId', 'inName', 'inSiblings', 'reason', 'by', 'at', 'withdrawnAt', 'withdrawnBy'],
+  ],
 } as const;
 type BudgetTab = keyof typeof BUDGET_TABS;
+
+export function budgetPort(env: Env, tab: BudgetTab): TablePort {
+  return port(env, tab);
+}
 
 function port(env: Env, tab: BudgetTab): TablePort {
   const [name, cols] = BUDGET_TABS[tab];
@@ -51,6 +63,8 @@ function port(env: Env, tab: BudgetTab): TablePort {
 }
 
 const table = (env: Env, tab: BudgetTab, key: string) => new Table(port(env, tab), key);
+export const budgetTable = table;
+export const budgetRows = (env: Env, tab: BudgetTab): Row[] => rowsOf(env, tab);
 
 function rowsOf(env: Env, tab: BudgetTab): Row[] {
   const t = port(env, tab);
@@ -69,7 +83,7 @@ function replaceRows(env: Env, tab: BudgetTab, rows: Row[]): void {
   if (cells.length) t.write(2, cells);
 }
 
-function audit(ctx: Ctx, action: string, targetId: string, detail: unknown): void {
+export function audit(ctx: Ctx, action: string, targetId: string, detail: unknown): void {
   Table.log(ctx.env, 'AUDITLOG', {
     at: ctx.nowIso,
     requestId: ctx.requestId,

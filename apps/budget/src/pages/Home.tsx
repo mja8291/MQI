@@ -4,6 +4,7 @@ import { financialYear } from '@mqi/shared';
 import type { BudgetCycle, BudgetImportResult, RegionZone } from '@mqi/shared';
 import { api, errorText } from '../lib/api';
 import { useData } from '../lib/data';
+import { OpsReviewList } from './Ops';
 import { dateTime, int } from '../lib/format';
 
 /** The financial year that starts this July (or started last July). */
@@ -19,6 +20,7 @@ export function HomePage() {
     <div className="grid gap-5 lg:grid-cols-[1fr_380px]">
       <div className="space-y-5">
         <Cycles cycles={state.cycles} scenarioCount={(id) => state.scenarios.filter((s) => s.cycleId === id).length} onSaved={reload} />
+        <OpsReviewList />
       </div>
       <div className="space-y-5">
         <Master master={state.master} onImported={reload} />

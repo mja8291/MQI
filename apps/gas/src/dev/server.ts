@@ -23,6 +23,9 @@ export const DEV_USERS = [
   { email: 'costs@tcf.test', name: 'Dev Cost Manager', role: 'COST_MANAGER' },
   // W123: HOCO rulings on Unsafe status.
   { email: 'verifier@tcf.test', name: 'Dev Verifier', role: 'VERIFIER' },
+  // W133: the Operations review: one region (South West) and its zone (Southern).
+  { email: 'regional@tcf.test', name: 'Dev Regional', role: 'REGIONAL_OPS', scope: 'South West' },
+  { email: 'zonal@tcf.test', name: 'Dev Zonal', role: 'ZONAL_OPS', scope: 'Southern' },
 ] as const;
 
 /** R&M Budget: a small SMS 2026 tab (one row per school unit), matching the sample school list. */
@@ -75,7 +78,7 @@ export function seedDevEnv(env: MemoryEnv): void {
       iterations: '1000',
       mustChange: 'FALSE',
     });
-    Table.of(env, 'USERS', 'id').update(userId, { role: u.role });
+    Table.of(env, 'USERS', 'id').update(userId, { role: u.role, ...('scope' in u ? { scope: u.scope } : {}) });
   }
 }
 

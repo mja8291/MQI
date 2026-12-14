@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ClipboardList, LayoutDashboard, Settings2 } from 'lucide-react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { listAssumptions, runBudget } from '@mqi/shared';
+import { listAssumptions, runBudget, shortlistUnits } from '@mqi/shared';
+import { SendToOps } from './Ops';
 import type { AssumptionMeta, Scenario, ScenarioConfig } from '@mqi/shared';
 import { api, errorText } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -108,6 +109,7 @@ export function ScenarioPage() {
                 {msg}
               </span>
             ) : null}
+            {result && campuses.data ? <SendToOps scenario={scenario} dirty={dirty} units={() => shortlistUnits(result, campuses.data!.campuses)} /> : null}
             <span className="text-[12px] text-ink-faint">
               Last saved {dateTime(scenario.updatedAt ?? '')} {scenario.updatedBy ? `by ${scenario.updatedBy}` : ''}. Figures update as you edit; Save keeps them.
             </span>

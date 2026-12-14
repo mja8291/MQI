@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, ChevronDown, Copy, KeyRound, ShieldCheck, ShieldOff, Trash2, UserPlus } from "lucide-react";
-import { ROLES, ROLE_LABEL } from "@mqi/shared";
-import type { AdminUser, CreateUserResult, IssuePasswordResult, Role } from "@mqi/shared";
+import { OPS_ROLES, ROLES, ROLE_LABEL } from "@mqi/shared";
+import type { AdminUser, CreateUserResult, IssuePasswordResult, Role, SchoolsResult } from "@mqi/shared";
+import { getCachedSchools } from "@/lib/offline/db";
 import { ScreenShell } from "@/components/ui/ScreenShell";
 import { TopBar } from "@/components/ui/TopBar";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -24,6 +25,25 @@ const SECTIONS: { key: SectionKey; title: string; empty: string }[] = [
   { key: "REVOKED", title: "Access removed", empty: "Nobody has had access removed." },
 ];
 const INPUT = "w-full rounded-lg border border-border bg-white px-3 py-2.5 text-[14px] text-ink";
+/** W133: the two Operations zones. */
+const ZONES = ["Northern", "Southern"];
+
+/** W133: the region (Regional Operations) or zone (Zonal Operations) an account covers. */
+function ScopePicker({ role, value, onChange, regions, label, className }: { role: Role; value: string; onChange: (v: string) => void; regions: string[]; label: string; className: string }) {
+  if (!OPS_ROLES.includes(role)) return null;
+  const zone = role === "ZONAL_OPS";
+  const options = zone ? ZONES : regions;
+  return (
+    <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className={className} required>
+      <option value="">{zone ? "Choose the zone…" : "Choose the region…"}</option>
+      {[...new Set([...options, ...(value ? [value] : [])])].map((o) => (
+        <option key={o} value={o}>
+          {zone ? `${o} Zone` : o}
+        </option>
+      ))}
+    </select>
+  );
+}
 
 /**
  * v2 admin screen: approve, change role, revoke, and issue a temporary password (the user must
@@ -38,6 +58,8 @@ export default function AdminPage() {
   const [users, setUsers] = useState<AdminUser[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [roleFor, setRoleFor] = useState<Record<string, Role>>({});
+  const [scopeFor, setScopeFor] = useState<Record<string, string>>({});
+  const [regions, setRegions] = useState<string[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<Pending>(null);
   // W113: the one-time password shows where it was asked for: at the user's row, or under Create an account.
@@ -46,7 +68,16 @@ export default function AdminPage() {
   const [folded, setFolded] = useState<Record<SectionKey, boolean>>({ PENDING: false, ACTIVE: false, REVOKED: true });
   const [openUser, setOpenUser] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  const [form, setForm] = useState<{ name: string; email: string; role: Role }>({ name: "", email: "", role: "SURVEYOR" });
+  const [form, setForm] = useState<{ name: string; email: string; role: Role; scope: string }>({ name: "", email: "", role: "SURVEYOR", scope: "" });
+
+  // W133: the regions an Operations account can cover (the App's campus list).
+  useEffect(() => {
+    const take = (list: { region?: string }[]) => setRegions([...new Set(list.map((s) => (s.region ?? "").trim()).filter(Boolean))].sort());
+    void getCachedSchools().then((c) => c && take(c));
+    api<SchoolsResult>("schools.list")
+      .then((r) => r.schools?.length && take(r.schools))
+      .catch(() => undefined);
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -75,7 +106,7 @@ export default function AdminPage() {
     }
   }
 
-  const approve = (u: AdminUser) => run(u.id, () => api("admin.users.approve", { userId: u.id, role: roleFor[u.id] ?? u.role }));
+  const approve = (u: AdminUser) => run(u.id, () => api("admin.users.approve", { userId: u.id, role: roleFor[u.id] ?? u.role, scope: scopeFor[u.id] ?? u.scope ?? "" }));
 
   async function confirmAction() {
     const c = confirm;
@@ -93,9 +124,9 @@ export default function AdminPage() {
   async function createAccount(e: React.FormEvent) {
     e.preventDefault();
     await run("create", async () => {
-      const r = await api<CreateUserResult>("admin.users.create", { name: form.name, email: form.email, role: form.role });
+      const r = await api<CreateUserResult>("admin.users.create", { name: form.name, email: form.email, role: form.role, scope: form.scope });
       setIssued({ userId: r.user.id, name: r.user.name, password: r.temporaryPassword, created: true });
-      setForm({ name: "", email: "", role: "SURVEYOR" });
+      setForm({ name: "", email: "", role: "SURVEYOR", scope: "" });
       setCreating(false);
     });
   }
@@ -130,13 +161,14 @@ export default function AdminPage() {
           <form onSubmit={(e) => void createAccount(e)} className="px-3.5 pb-3.5 space-y-2.5 border-t border-border pt-3">
             <input aria-label="Full name" placeholder="Full name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={INPUT} required minLength={2} />
             <input aria-label="Email" type="email" placeholder="Email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className={INPUT} required />
-            <select aria-label="Role" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as Role })} className={INPUT}>
+            <select aria-label="Role" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as Role, scope: "" })} className={INPUT}>
               {ROLES.map((r) => (
                 <option key={r} value={r}>
                   {ROLE_LABEL[r]}
                 </option>
               ))}
             </select>
+            <ScopePicker role={form.role} value={form.scope} onChange={(scope) => setForm({ ...form, scope })} regions={regions} label="Region or zone" className={INPUT} />
             <p className="text-[11.5px] text-ink-soft leading-snug">The account is active at once. You get a one-time password to pass on; they choose their own at first sign-in.</p>
             <button type="submit" disabled={busy === "create"} className="w-full min-h-11 rounded-lg bg-brand text-white text-[13px] font-semibold disabled:opacity-60">
               {busy === "create" ? "Creating…" : "Create account"}
@@ -196,7 +228,7 @@ export default function AdminPage() {
                                 <span className="block text-[11px] text-ink-faint truncate">{u.email}</span>
                               </span>
                               <span className={`shrink-0 text-[10.5px] font-semibold px-2 py-0.5 rounded-full ${STATUS_CLASS[u.status]}`}>
-                                {u.status === "ACTIVE" ? ROLE_LABEL[u.role] : u.status === "PENDING" ? "Pending" : "Revoked"}
+                                {u.status === "ACTIVE" ? `${ROLE_LABEL[u.role]}${u.scope ? ` · ${u.scope}` : ""}` : u.status === "PENDING" ? "Pending" : "Revoked"}
                               </span>
                             </button>
                             {!expanded ? null : u.id !== me?.id ? (
@@ -209,7 +241,7 @@ export default function AdminPage() {
                                   <select
                                     aria-label={`Role for ${u.name}`}
                                     value={roleFor[u.id] ?? u.role}
-                                    onChange={(e) => setRoleFor((r) => ({ ...r, [u.id]: e.target.value as Role }))}
+                                    onChange={(e) => (setRoleFor((r) => ({ ...r, [u.id]: e.target.value as Role })), setScopeFor((s) => ({ ...s, [u.id]: "" })))}
                                     className="h-9 rounded-lg border border-border bg-white px-2 text-xs"
                                   >
                                     {ROLES.map((r) => (
@@ -218,7 +250,15 @@ export default function AdminPage() {
                                       </option>
                                     ))}
                                   </select>
-                                  {u.status !== "ACTIVE" || (roleFor[u.id] && roleFor[u.id] !== u.role) ? (
+                                  <ScopePicker
+                                    role={roleFor[u.id] ?? u.role}
+                                    value={scopeFor[u.id] ?? u.scope ?? ""}
+                                    onChange={(v) => setScopeFor((s) => ({ ...s, [u.id]: v }))}
+                                    regions={regions}
+                                    label={`Region or zone for ${u.name}`}
+                                    className="h-9 rounded-lg border border-border bg-white px-2 text-xs"
+                                  />
+                                  {u.status !== "ACTIVE" || (roleFor[u.id] && roleFor[u.id] !== u.role) || (scopeFor[u.id] !== undefined && scopeFor[u.id] !== (u.scope ?? "")) ? (
                                     <button
                                       type="button"
                                       disabled={busy === u.id}

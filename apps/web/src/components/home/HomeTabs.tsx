@@ -139,14 +139,15 @@ export function HomeTabs() {
             </Link>
           ) : null}
           {/* R&M Budget (Build 1): a separate site, linked for Cost Managers and Admins only. */}
-          {user && can(user.role, "budget") && import.meta.env.VITE_BUDGET_URL ? (
+          {/* W133: Zonal and Regional Operations open the shortlist review there. */}
+          {user && (can(user.role, "budget") || can(user.role, "opsReview")) && import.meta.env.VITE_BUDGET_URL ? (
             <a
               href={import.meta.env.VITE_BUDGET_URL}
               target="_blank"
               rel="noopener"
               className="w-full min-h-11 rounded-xl px-5 py-3 text-sm font-semibold text-center bg-transparent text-brand-deep border border-border mt-2.5"
             >
-              Open R&amp;M Budget
+              {can(user.role, "budget") ? "Open R&M Budget" : "Open the R&M shortlist review"}
             </a>
           ) : user?.role === "REVIEWER" ? (
             // W91: Reviewers will use the budget later; until it is designed for them it shows as under construction (no link, no data).

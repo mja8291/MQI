@@ -1,5 +1,6 @@
 import {
   PASSWORD_MIN,
+  OPS_ROLES,
   ROLES,
   approvePayload,
   createUserPayload,
@@ -21,7 +22,7 @@ import { PROP } from './context';
 import type { Ctx } from './context';
 import { fail } from './errors';
 import type { CryptoPort, Env } from './ports';
-import { Table } from './system';
+import { Table, ensureSystemTabs } from './system';
 import type { Row } from './system';
 import { withLock } from './lock';
 
@@ -164,7 +165,13 @@ function loadUser(env: Env, userId: string): CachedUser | null {
   const c = Table.of(env, 'CREDENTIALS', 'userId').get(userId);
   if (!u || !c) return null;
   const value: CachedUser = {
-    user: { id: u.id!, name: u.name ?? '', email: u.email ?? '', role: (ROLES as readonly string[]).includes(u.role ?? '') ? (u.role as Role) : 'SURVEYOR' },
+    user: {
+      id: u.id!,
+      name: u.name ?? '',
+      email: u.email ?? '',
+      role: (ROLES as readonly string[]).includes(u.role ?? '') ? (u.role as Role) : 'SURVEYOR',
+      ...(u.scope ? { scope: u.scope } : {}),
+    },
     status: (u.status as UserStatus) || 'PENDING',
     tokenVersion: Number(c.tokenVersion) || 0,
     mustChange: c.mustChange === 'TRUE',
@@ -312,6 +319,7 @@ function toAdminUser(u: Row): AdminUser {
     name: u.name ?? '',
     email: u.email ?? '',
     role: (u.role as Role) || 'SURVEYOR',
+    ...(u.scope ? { scope: u.scope } : {}),
     status: (u.status as UserStatus) || 'PENDING',
     createdAt: u.createdAt ?? '',
     approvedAt: u.approvedAt ?? '',
@@ -323,12 +331,21 @@ export function listUsers(ctx: Ctx): { users: AdminUser[] } {
   return { users: Table.of(ctx.env, 'USERS', 'id').all().map(toAdminUser) };
 }
 
+/** W133: a Regional / Zonal Operations account needs its region or zone; other roles have none. */
+function scopeFor(role: Role, scope: string | undefined): string {
+  if (!OPS_ROLES.includes(role)) return '';
+  if (!scope) fail('VALIDATION', role === 'ZONAL_OPS' ? 'Choose the zone this account covers.' : 'Choose the region this account covers.');
+  return scope ?? '';
+}
+
 export function approveUser(ctx: Ctx, raw: unknown): AdminUser {
   const p = approvePayload.parse(raw);
+  const scope = scopeFor(p.role, p.scope);
   return withLock(ctx, () => {
+    ensureSystemTabs(ctx.env);
     const users = Table.of(ctx.env, 'USERS', 'id');
     if (!users.get(p.userId)) fail('NOT_FOUND', 'No such user.');
-    const next = users.update(p.userId, { status: 'ACTIVE', role: p.role, approvedAt: ctx.nowIso, approvedBy: ctx.requireUser().id, updatedAt: ctx.nowIso });
+    const next = users.update(p.userId, { status: 'ACTIVE', role: p.role, scope, approvedAt: ctx.nowIso, approvedBy: ctx.requireUser().id, updatedAt: ctx.nowIso });
     forgetUser(ctx.env, p.userId);
     audit(ctx, 'approve', p.userId, p.role);
     return toAdminUser(next);
@@ -354,13 +371,15 @@ export function revokeUser(ctx: Ctx, raw: unknown): AdminUser {
  */
 export function createUser(ctx: Ctx, raw: unknown): CreateUserResult {
   const p = createUserPayload.parse(raw);
+  const scope = scopeFor(p.role, p.scope);
   return withLock(ctx, () => {
+    ensureSystemTabs(ctx.env);
     const users = Table.of(ctx.env, 'USERS', 'id');
     if (users.find((u) => (u.email ?? '').toLowerCase() === p.email)) fail('CONFLICT', 'An account with this email already exists.');
     const id = uuidv7(ctx.env.crypto.randomBytes, ctx.nowMs);
     const temporaryPassword = generateTemporaryPassword(ctx.env.crypto);
     Table.of(ctx.env, 'CREDENTIALS', 'userId').insert({ userId: id, ...credentialsFor(ctx.env, temporaryPassword, true, 0, ctx.nowIso) });
-    const row = { id, email: p.email, name: p.name, role: p.role, status: 'ACTIVE', createdAt: ctx.nowIso, approvedAt: ctx.nowIso, approvedBy: ctx.requireUser().id, updatedAt: ctx.nowIso };
+    const row = { id, email: p.email, name: p.name, role: p.role, scope, status: 'ACTIVE', createdAt: ctx.nowIso, approvedAt: ctx.nowIso, approvedBy: ctx.requireUser().id, updatedAt: ctx.nowIso };
     users.insert(row);
     audit(ctx, 'createUser', id, p.role);
     return { user: toAdminUser(row), temporaryPassword };

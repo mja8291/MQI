@@ -5,7 +5,7 @@ import type { Env, TablePort } from './ports';
  * matched by header name, so people may reorder them; new columns are added at the end.
  */
 export const SYSTEM_TABS = {
-  USERS: ['Users v2', ['id', 'email', 'name', 'role', 'status', 'createdAt', 'approvedAt', 'approvedBy', 'lastLoginAt', 'updatedAt']],
+  USERS: ['Users v2', ['id', 'email', 'name', 'role', 'status', 'createdAt', 'approvedAt', 'approvedBy', 'lastLoginAt', 'updatedAt', 'scope']],
   CREDENTIALS: [
     'Credentials',
     ['userId', 'hash', 'salt', 'iterations', 'mustChange', 'failedAttempts', 'lockedUntil', 'tokenVersion', 'updatedAt'],
