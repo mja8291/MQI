@@ -1,5 +1,5 @@
 import ExcelJS from "exceljs";
-import { CRITICAL_ITEMS, DETAIL_ITEM_GROUPS, RUBRIC_GROUPS, itemLabel } from "@mqi/shared";
+import { CRITICAL_ITEMS, DETAIL_ITEM_GROUPS, OBSERVED_LABEL, RULING_LABEL, RUBRIC_GROUPS, consultantKey, itemLabel, rulingNote } from "@mqi/shared";
 import type { CampusDetailRow, ExportRowsResult, ExportSummaryResult, RatingBand, Tracker, TrackerLine } from "@mqi/shared";
 
 /**
@@ -8,6 +8,7 @@ import type { CampusDetailRow, ExportRowsResult, ExportSummaryResult, RatingBand
  *  - Detail: one campus per row (latest App survey, or the plan's Safe/Unsafe for campuses done without
  *    the App) with every aggregated score, critical item, structural, risk and safety field, and each item
  *    group's standing.
+ *  - HOCO review (W134): every campus HOCO has ruled on, assigned a consultant to, or has still to review.
  *  - Descriptive: the responses tab as it is (one row per surveyed location), as before.
  */
 
@@ -140,9 +141,104 @@ function trackerSheet(wb: ExcelJS.Workbook, t: Tracker, generated: Date) {
   for (let c = 2; c <= 17; c++) ws.getColumn(c).width = 13;
 }
 
+// ---- HOCO review (W134) ----
+
+/** HOCO's review of one campus: the ruling in force and the Structural Consultant assigned. */
+interface HocoInfo {
+  review: string;
+  ruling: string;
+  observed: string;
+  remark: string;
+  ruledBy: string;
+  ruledAt: string;
+  consultant: string;
+  contact: string;
+  assignedAt: string;
+  assignedBy: string;
+  note: string;
+}
+type DetailOut = CampusDetailRow & { hoco: HocoInfo };
+
+const when = (iso: string) => (iso ? iso.slice(0, 16).replace("T", " ") : "");
+/** Critically Unsafe (or Unsafe without a level, plan check) with no ruling yet waits for HOCO. */
+const awaitsHoco = (safetyStatus: string) => safetyStatus === "Critically Unsafe" || safetyStatus === "Unsafe";
+
+function hocoInfo(s: ExportSummaryResult, campusId: string, safetyStatus: string): HocoInfo {
+  const r = s.rulings?.[campusId];
+  const a = s.assignments?.[campusId];
+  const consultant = a?.consultant ?? r?.consultant ?? "";
+  const contact = consultant ? (s.consultants?.find((c) => consultantKey(c.name) === consultantKey(consultant))?.contact ?? "") : "";
+  const review = r ? rulingNote(r) : awaitsHoco(safetyStatus) ? (a ? "With the consultant: HOCO ruling pending" : "Pending HOCO review") : a ? "Consultant assigned" : "";
+  return {
+    review,
+    ruling: r ? RULING_LABEL[r.status] : "",
+    observed: r ? OBSERVED_LABEL[r.observed] : safetyStatus,
+    remark: r?.remark ?? "",
+    ruledBy: r?.by ?? "",
+    ruledAt: when(r?.at ?? ""),
+    consultant,
+    contact,
+    assignedAt: when(a?.at ?? ""),
+    assignedBy: a?.by ?? "",
+    note: a?.note ?? "",
+  };
+}
+
+const HOCO_COLS: { head: string; get: (h: HocoInfo) => string; width?: number }[] = [
+  { head: "HOCO review", get: (h) => h.review, width: 30 },
+  { head: "HOCO ruling", get: (h) => h.ruling, width: 16 },
+  { head: "HOCO remark", get: (h) => h.remark, width: 30 },
+  { head: "HOCO ruled by", get: (h) => h.ruledBy, width: 18 },
+  { head: "HOCO ruled on", get: (h) => h.ruledAt, width: 16 },
+  { head: "Structural consultant", get: (h) => h.consultant, width: 22 },
+  { head: "Consultant contact", get: (h) => h.contact, width: 18 },
+  { head: "Consultant assigned on", get: (h) => h.assignedAt, width: 16 },
+  { head: "Consultant assigned by", get: (h) => h.assignedBy, width: 18 },
+  { head: "Consultant note", get: (h) => h.note, width: 26 },
+];
+
+function hocoSheet(wb: ExcelJS.Workbook, s: ExportSummaryResult, detail: DetailOut[]) {
+  const ws = wb.addWorksheet("HOCO review", { views: [{ state: "frozen", xSplit: 2, ySplit: 1 }] });
+  const cols = [
+    { head: "Campus ID", width: 10 },
+    { head: "Campus", width: 34 },
+    { head: "Zone", width: 11 },
+    { head: "Region", width: 16 },
+    { head: "Source", width: 16 },
+    { head: "Observed (survey or plan check)", width: 20 },
+    ...HOCO_COLS,
+  ];
+  header(ws, 1, cols.map((c) => c.head));
+  ws.getRow(1).height = 45;
+  cols.forEach((c, i) => (ws.getColumn(i + 1).width = c.width ?? 12));
+  const byId = new Map(detail.map((d) => [d.campusId, d]));
+  const ids = new Set<string>([...detail.filter((d) => d.hoco.review).map((d) => d.campusId), ...Object.keys(s.rulings ?? {}), ...Object.keys(s.assignments ?? {})]);
+  const lines = [...ids].map((id) => {
+    const d = byId.get(id);
+    const r = s.rulings?.[id];
+    const h = d?.hoco ?? hocoInfo(s, id, "");
+    return { id, name: d?.campus ?? r?.name ?? "", zone: d?.zone ?? "", region: d?.region ?? r?.region ?? "", source: d?.source ?? "Not surveyed", h };
+  });
+  // Waiting for HOCO first, then by region and campus.
+  const rank = (h: HocoInfo) => (h.review.startsWith("Pending") ? 0 : h.review.startsWith("With the consultant") ? 1 : 2);
+  lines.sort((a, b) => rank(a.h) - rank(b.h) || a.region.localeCompare(b.region) || a.name.localeCompare(b.name));
+  if (!lines.length) ws.getRow(2).values = ["No campus is under HOCO review yet."];
+  lines.forEach((l, i) => {
+    const row = ws.getRow(i + 2);
+    row.values = [l.id, l.name, l.zone, l.region, l.source, l.h.observed, ...HOCO_COLS.map((c) => c.get(l.h))];
+    const fill = SAFETY_FILL[l.h.ruling];
+    if (fill) {
+      const c = row.getCell(8);
+      c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: fill } };
+      c.font = { bold: true, color: { argb: "FFFFFFFF" } };
+    }
+  });
+  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: cols.length } };
+}
+
 // ---- Detail ----
 
-const DETAIL_COLS: { head: string; get: (d: CampusDetailRow) => string | number; width?: number; pct?: boolean }[] = [
+const DETAIL_COLS: { head: string; get: (d: DetailOut) => string | number; width?: number; pct?: boolean }[] = [
   { head: "Source", get: (d) => d.source, width: 16 },
   { head: "Campus ID", get: (d) => d.campusId, width: 10 },
   { head: "Campus", get: (d) => d.campus, width: 34 },
@@ -161,6 +257,8 @@ const DETAIL_COLS: { head: string; get: (d: CampusDetailRow) => string | number;
   { head: "Plan category", get: (d) => d.planCategory, width: 18 },
   { head: "Safety status", get: (d) => d.safetyStatus, width: 16 },
   { head: "Unsafe items", get: (d) => d.unsafeItems, width: 30 },
+  // W134: HOCO's review and the Structural Consultant.
+  ...HOCO_COLS.map((c) => ({ head: c.head, get: (d: DetailOut) => c.get(d.hoco), width: c.width })),
   { head: "Overall MQI %", get: (d) => round(d.overall), pct: true },
   { head: "Rating band", get: (d) => d.band },
   { head: "Functionality %", get: (d) => round(d.functionality), pct: true },
@@ -191,7 +289,7 @@ const DETAIL_COLS: { head: string; get: (d: CampusDetailRow) => string | number;
   { head: "Survey ID", get: (d) => d.surveyId, width: 38 },
 ];
 
-function detailSheet(wb: ExcelJS.Workbook, rows: CampusDetailRow[]) {
+function detailSheet(wb: ExcelJS.Workbook, rows: DetailOut[]) {
   const ws = wb.addWorksheet("Detail", { views: [{ state: "frozen", xSplit: 3, ySplit: 1 }] });
   header(ws, 1, DETAIL_COLS.map((c) => c.head));
   ws.getRow(1).height = 60;
@@ -243,7 +341,9 @@ export function buildAllResponsesWorkbook(
   wb.creator = "TCF MQI App";
   if (summary) {
     trackerSheet(wb, summary.tracker, generated);
-    detailSheet(wb, summary.detail);
+    const detail: DetailOut[] = summary.detail.map((d) => ({ ...d, hoco: hocoInfo(summary, d.campusId, d.safetyStatus) }));
+    detailSheet(wb, detail);
+    hocoSheet(wb, summary, detail);
   }
   descriptiveSheet(wb, responses);
   return wb;

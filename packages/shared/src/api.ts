@@ -436,6 +436,12 @@ export interface ExportSummaryResult {
   detail: CampusDetailRow[];
   tracker: Tracker;
   generatedAt: string;
+  /** W134: HOCO rulings in force, by Campus ID (campuses not surveyed included). */
+  rulings?: Record<string, SafetyRuling>;
+  /** W134: the Structural Consultant assigned to each campus, by Campus ID. */
+  assignments?: Record<string, ConsultantAssignment>;
+  /** W134: the consultants, for their contact. */
+  consultants?: StructuralConsultant[];
 }
 
 /** W81: campus.details. */

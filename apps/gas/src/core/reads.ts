@@ -117,6 +117,14 @@ export function planCampuses(ctx: Ctx): PlanCampus[] {
  * finished summary and writes it into the file.
  */
 export function exportSummary(ctx: Ctx): ExportSummaryResult {
+  // W134: HOCO's review (rulings and consultants) is read fresh each time: a ruling shows in the next export.
+  const rulings = safetyRulings(ctx);
+  const assignments = consultantAssignments(ctx);
+  const consultants = structuralConsultants(ctx);
+  return { ...summaryCore(ctx), rulings, assignments, consultants };
+}
+
+function summaryCore(ctx: Ctx): Pick<ExportSummaryResult, 'detail' | 'tracker' | 'generatedAt'> {
   return cached(ctx.env, 'export.summary.v1', DASHBOARD_TTL, () => {
     const header = ctx.env.responses.header(RESPONSES_TAB) ?? [];
     const last = ctx.env.responses.lastRow(RESPONSES_TAB);
