@@ -41,7 +41,8 @@ const row = (SURVEYOR: Level, REVIEWER: Level, ADMIN: Level, COST_MANAGER: Level
 
 //                                      Surveyor Reviewer Admin  Cost Manager Verifier Regional Zonal
 export const MATRIX: Record<Permission, Row> = {
-  survey:         row('own',  'none', 'own', 'none', 'none'),
+  // W135 (2026-12-14): a Verifier (HOCO) may also survey: their own surveys and photos, like an Admin.
+  survey:         row('own',  'none', 'own', 'none', 'own'),
   surveyDownload: row('all',  'all',  'all', 'all',  'all'),
   dashboard:      row('view', 'view', 'view', 'view', 'view', 'view', 'view'),
   exportAll:      row('view', 'view', 'view', 'view', 'view'),
