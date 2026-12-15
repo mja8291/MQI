@@ -63,6 +63,9 @@
 
 html {
   height: 100%;
+  /* W137: no pull-to-refresh. Chrome reads this only on the page scroller (html), not on body: a tap
+     near the top (the Online tag) that slid down a little reloaded the page. */
+  overscroll-behavior-y: none;
 }
 
 body {
