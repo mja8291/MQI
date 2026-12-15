@@ -378,6 +378,13 @@ export interface CampusBreakupRegion {
   surveyedUnsafe: number;
   remaining: number;
 }
+/** W136: Unsafe campuses by level: Critically Unsafe verified by HOCO or still to be verified, Partially Unsafe, and Unsafe with no level recorded. */
+export interface UnsafeLevelCounts {
+  criticalVerified: number;
+  criticalUnverified: number;
+  partial: number;
+  unrecorded: number;
+}
 /** v2 (W65): the breakup of one set of campuses (all, or one region). */
 export interface CampusBreakupCore {
   total: CampusBreakupCount;
@@ -407,6 +414,8 @@ export interface CampusBreakupCore {
    * HOCO), and of those marked by HOCO without a survey.
    */
   exemptReview?: { surveyed: number; unsafe: number; hocoUnsafeNotSurveyed: number };
+  /** W136: the Unsafe campuses of the Safe/Unsafe table by level, Without App and With App (absent from older server answers). */
+  unsafeLevels?: { without: UnsafeLevelCounts; with: UnsafeLevelCounts };
   /** Campuses surveyed with the app that the plan puts in another category (not exempted, W126), or doesn't list. */
   surveyedOutsidePlan: number;
   /** v2 (W65): those campuses; they are in no total. */

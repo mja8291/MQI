@@ -181,13 +181,23 @@ export function SummaryCards({ v, b }: { v: BreakupView; b: CampusBreakupCore })
 }
 
 /** d) Safe / Unsafe × Without App / With App, of the assessed campuses only. */
+/** W136: the Unsafe row's breakup, in the order HOCO reads it. */
+const LEVEL_ROWS = [
+  ["criticalVerified", "Critically Unsafe (HOCO verified)", "#7F1D1D"],
+  ["criticalUnverified", "Critically Unsafe (to be verified)", "#9F1239"],
+  ["partial", "Partially Unsafe", "#B45309"],
+  ["unrecorded", "Unsafe (level not recorded)", "#B42318"],
+] as const;
+
 export function SafetyMatrix({
   v,
   critical,
   verified,
   hoco,
+  levels,
 }: {
   v: BreakupView;
+  /** W136: the Unsafe row split by level, Without App and With App. */ levels?: CampusBreakupCore["unsafeLevels"];
   /** W74: App surveys Critically Unsafe. */ critical?: number;
   /** W127: of those, verified by HOCO. */ verified?: number;
   /** W128: every campus HOCO verified Critically Unsafe, surveyed with the App or not. */ hoco?: { total: number; withApp: number; notWithApp: number };
@@ -214,9 +224,19 @@ export function SafetyMatrix({
               <td className={`${cell} font-bold text-[16px]`}>{fmt(r.total)}</td>
             </tr>
           ))}
+          {levels
+            ? LEVEL_ROWS.filter(([key]) => key !== "unrecorded" || levels.without.unrecorded + levels.with.unrecorded > 0).map(([key, label, color]) => (
+                <tr key={key} data-testid={`unsafe-${key}`} style={{ color }} className="text-[12.5px]">
+                  <th className="py-1.5 pl-5 pr-2 text-left font-medium">{label}</th>
+                  <td className={cell}>{fmt(levels.without[key])}</td>
+                  <td className={cell}>{fmt(levels.with[key])}</td>
+                  <td className={`${cell} font-semibold`}>{fmt(levels.without[key] + levels.with[key])}</td>
+                </tr>
+              ))
+            : null}
         </tbody>
       </table>
-      {critical !== undefined && v.unsafe.with > 0 ? (
+      {!levels && critical !== undefined && v.unsafe.with > 0 ? (
         <p className="text-[11.5px] mt-1" data-testid="unsafe-levels">
           With App:{" "}
           {verified === undefined ? (

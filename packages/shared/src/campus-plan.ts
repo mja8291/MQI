@@ -1,6 +1,6 @@
-import type { CampusBreakup, CampusBreakupCore, CampusBreakupCount, CampusBreakupRegion, CapturedSchool, OutsideScopeCampus } from './api';
+import type { CampusBreakup, CampusBreakupCore, CampusBreakupCount, CampusBreakupRegion, CapturedSchool, OutsideScopeCampus, UnsafeLevelCounts } from './api';
 import { effectiveLevel, observedFromItems, observedFromPlan } from './safety-review';
-import type { SafetyRuling } from './safety-review';
+import type { ObservedSafety, SafetyLevel, SafetyRuling } from './safety-review';
 import type { School } from './types';
 
 /**
@@ -237,7 +237,24 @@ function breakupCore(plan: readonly PlanCampus[], captured: readonly CapturedSch
     const s = exemptSurveyed.get(c);
     return s ? effectiveLevel(observedFromItems(s.unsafeItems), s.ruling ?? rulingOf(c)) : effectiveLevel('none', rulingOf(c));
   };
+  // W136: the Unsafe campuses by level, as the Safe/Unsafe table counts them.
+  const levels = (xs: { level: SafetyLevel; ruled: boolean }[]): UnsafeLevelCounts => ({
+    criticalVerified: xs.filter((x) => x.level === 'critical' && x.ruled).length,
+    criticalUnverified: xs.filter((x) => x.level === 'critical' && !x.ruled).length,
+    partial: xs.filter((x) => x.level === 'partial').length,
+    unrecorded: xs.filter((x) => x.level === 'unsafe').length,
+  });
+  const planLevel = (c: PlanCampus, observed: ObservedSafety) => ({ level: effectiveLevel(observed, rulingOf(c)), ruled: Boolean(rulingOf(c)) });
+  const unsafeLevels = {
+    without: levels([
+      ...done.map((c) => planLevel(c, observedFromPlan(c.assessment))),
+      ...withApp.filter((c) => !surveyed.has(c)).map((c) => planLevel(c, 'none')),
+      ...exempt.filter((c) => !exemptSurveyed.has(c)).map((c) => planLevel(c, 'none')),
+    ]),
+    with: levels(surveyedList.map((c) => ({ level: levelOf(c), ruled: Boolean(surveyed.get(c)?.ruling) }))),
+  };
   return {
+    unsafeLevels,
     total: count(plan.length, allEcos),
     pssp: count(of('PSSP/PSRP Deduction').length, allEcos - inDone),
     doneWithoutApp: { ...count(done.length, inDone - inLast5), safe: done.filter(isSafe).length, unsafe: done.filter(isUnsafe).length },

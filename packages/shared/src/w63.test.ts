@@ -126,3 +126,33 @@ describe('W129 HOCO-marked campuses count Without App', () => {
     expect(v.failed).toEqual([]);
   });
 });
+
+/** W136 (2026-12-15): the Safe/Unsafe table splits Unsafe into Critically Unsafe (verified / to be verified) and Partially Unsafe. */
+describe('W136 Unsafe by level', () => {
+  test('Without App and With App, each by level; the split adds up to the Unsafe row', () => {
+    const p = parsePlan([
+      row('1', 'E1', 'Alpha Campus', 'South', 'Survey with App'),
+      row('2', 'E1', 'Beta Campus', 'South', 'Survey with App'),
+      row('3', 'E2', 'Gamma Campus', 'South', 'Survey with App'),
+      row('4', 'E2', 'Delta Campus', 'South', 'Done without App', 'Unsafe'),
+      row('5', 'E3', 'Eps Campus', 'South', 'Done without App', 'Unsafe'),
+      row('6', 'E3', 'Zeta Campus', 'South', 'Done without App', 'Safe'),
+      row('7', 'E4', 'Eta Campus', 'South', 'Survey with App'),
+    ]);
+    const app = ['1', '2', '3', '4', '5', '6', '7'].map((id) => ({ schoolId: id, name: 'x', region: 'South', area: '' })) as School[];
+    const rule = (campusId: string, status: 'critical' | 'partial', observed: 'critical' | 'unsafe' | 'none') => ({ campusId, name: 'x', region: 'South', status, observed, remark: 'r', by: 'V', at: '' });
+    const b = campusBreakup(
+      p,
+      [{ ...captured('1', 'Alpha Campus', true), ruling: rule('1', 'critical', 'critical') }, captured('2', 'Beta Campus', true), { ...captured('3', 'Gamma Campus'), unsafeItems: ['Ceiling seepage'] }],
+      app,
+      { '1': rule('1', 'critical', 'critical'), '5': rule('5', 'partial', 'unsafe'), '7': rule('7', 'critical', 'none') },
+    );
+    expect(b.unsafeLevels).toEqual({
+      without: { criticalVerified: 1, criticalUnverified: 0, partial: 1, unrecorded: 1 },
+      with: { criticalVerified: 1, criticalUnverified: 1, partial: 1, unrecorded: 0 },
+    });
+    const v = breakupView(b);
+    expect(v.unsafe).toEqual({ without: 3, with: 3, total: 6 });
+    expect(v.failed).toEqual([]);
+  });
+});

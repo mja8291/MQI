@@ -23,7 +23,8 @@ test('W123: a Verifier rules out an Unsafe campus and marks a campus not surveye
   test.setTimeout(180_000);
   await page.setViewportSize({ width: 380, height: 820 });
   await signIn(page, 'verifier@tcf.test');
-  await expect(page.getByRole('link', { name: 'Start new survey' })).toHaveCount(0);
+  // W135: a Verifier may also survey.
+  await expect(page.getByRole('link', { name: 'Start new survey' })).toBeVisible();
   await page.getByRole('link', { name: 'View dashboard' }).click();
 
   const panel = page.getByTestId('hoco-review');

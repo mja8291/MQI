@@ -22,6 +22,8 @@ import { useAuth } from "@/lib/auth/client";
 import { AddCampus, CandidateRow, ConsultantsProvider, HOCO_FILTERS, HocoSwitch, HocoTools, hocoMarkedNoSurvey, hocoMatch, reviewCandidates, useHocoMode } from "@/components/dashboard/HocoReview";
 import type { Candidate, HocoFilters } from "@/components/dashboard/HocoReview";
 import { pendingReview } from "@mqi/shared";
+import { CampusFilters, LIST_FILTERS, listMatch } from "@/components/dashboard/CampusFilters";
+import type { ListFilters } from "@/components/dashboard/CampusFilters";
 
 const FILTERS: ("All" | RatingBand)[] = ["All", "Excellent", "Good", "Average", "Poor"];
 const BANDS: RatingBand[] = ["Excellent", "Good", "Average", "Poor"];
@@ -53,6 +55,8 @@ export default function DashboardPage() {
   const hoco = useHocoMode(user?.role);
   // W129: HOCO's slicers apply to the one campus list.
   const [hocoFilters, setHocoFilters] = useState<HocoFilters>(HOCO_FILTERS);
+  // W136: everyone else's slicers: safety (with HOCO's verification), surveyor, area.
+  const [listFilters, setListFilters] = useState<ListFilters>(LIST_FILTERS);
 
   const load = useCallback(() => {
     api<DashboardData>("dashboard.get")
@@ -116,6 +120,9 @@ export default function DashboardPage() {
       .sort((a, b) => Number(pendingReview(b.e.c.observed, b.e.c.ruling)) - Number(pendingReview(a.e.c.observed, a.e.c.ruling)) || a.i - b.i)
       .map(({ e }) => e);
   }
+  else entries = entries.filter((e) => listMatch(e.c, e.school, listFilters));
+  const surveyors = [...new Set(inRegion.map((s) => s.submittedBy ?? "").filter(Boolean))].sort();
+  const areas = [...new Set(inRegion.map((s) => s.area).filter(Boolean))].sort();
   const shownOthers = entries.filter((e) => !e.school).length;
   const canSeePhotos = user?.role === "VERIFIER" || user?.role === "ADMIN";
   const outside = core?.surveyedOutsidePlan ?? 0;
@@ -189,7 +196,7 @@ export default function DashboardPage() {
               <DataCheck v={view} />
               <NetworkBar v={view} />
               <SummaryCards v={view} b={core} />
-              <SafetyMatrix v={view} critical={core.withApp.surveyedCritical} verified={core.withApp.surveyedCriticalVerified} hoco={hocoCritical} />
+              <SafetyMatrix v={view} critical={core.withApp.surveyedCritical} verified={core.withApp.surveyedCriticalVerified} hoco={hocoCritical} levels={core.unsafeLevels} />
               <AppProgress b={core} />
               {data.breakup ? <RegionBreakup b={data.breakup} only={region || undefined} /> : null}
             </>
@@ -246,7 +253,11 @@ export default function DashboardPage() {
           )}
 
           <ConsultantsProvider data={data} onChanged={load}>
-          {hoco.on ? <HocoTools candidates={regionCandidates} filters={hocoFilters} setFilters={setHocoFilters} /> : null}
+          {hoco.on ? (
+            <HocoTools candidates={regionCandidates} filters={hocoFilters} setFilters={setHocoFilters} />
+          ) : (
+            <CampusFilters filters={listFilters} setFilters={setListFilters} surveyors={surveyors} areas={areas} />
+          )}
 
           <Heading
             sub={`${fmt(entries.length)} shown${shownOthers ? ` · ${fmt(entries.length - shownOthers)} surveyed with the App · ${fmt(shownOthers)} without an App survey` : ""}`}
